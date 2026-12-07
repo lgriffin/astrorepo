@@ -36,6 +36,25 @@ slow and gentle on purpose, rather than fast and greedy.
   connection and its own build entry in electron-vite. Pacing keeps the main process responsive
   without either; a worker can follow if a real library shows it is needed.
 
+## Follow-up: no silent steps (ING-016)
+
+On a big library the Library page still sat on "Searching for target folders..." for a long time
+with nothing moving: discovery walks and sizes every file in raw/ before the FITS index starts, and
+checking found files for changes, linking them and saving targets reported nothing either. Every
+step now shows a count that grows (folders looked in, files counted and the folder it is opening;
+files checked of found; targets saved of how many), and the scan shows how long it has run.
+
+Timing Leigh's library found the real stall: on D: a folder not opened for a while took up to
+5.5 s to list (4 entries), while checking 955 files' sizes took 0.1 s in all. The pacer counted
+that wait as work and then rested 1.5 times as long again, so each cold folder cost about 2.5 times
+the disk's own delay with nothing on screen changing. Waiting on the disk never held the app up, so
+a rest is now capped at 250 ms (NFR-022); short slices of real work are paced exactly as before.
+
+Reading headers is bound by the same disk: one 2,880-byte block per file, but each a fresh seek,
+averaging 321 ms a file unpaced on Leigh's 12 TB SATA drive. Twenty thousand new files is hours of
+work however it is paced, so the count now moves with every file read rather than every twenty,
+and checking and reading show the time left at the rate kept so far.
+
 ## Ingest
 
 | ID | Pattern | Requirement |
@@ -43,9 +62,11 @@ slow and gentle on purpose, rather than fast and greedy.
 | ING-007 | Event | When a library or folder scan is running, the system shall report the files found, the new or changed files to read and how many have been read, the unchanged files kept, and the files set aside as unreadable. |
 | ING-014 | Event | When the user cancels a running scan, the system shall stop at its next checkpoint, keep every file it has already indexed, and report the scan as cancelled. |
 | ING-015 | Unwanted | If a file's header has no END card within its first 200 blocks, then the system shall treat the file as unreadable without reading the rest of it. |
+| ING-016 | Event | When a home folder scan is running, the system shall show how long it has run, the folder it is opening, and, for every step (looking for target folders, finding FITS files, checking them for changes, reading headers, linking them to targets and saving targets), a count that grows with every item the step finishes and, once the rate is known, the time the step has left, so that no step of a long scan looks like a hang. |
 
 ## Non-functional
 
 | ID | Pattern | Requirement |
 |----|---------|-------------|
 | NFR-013 | Ubiquitous | The system shall scan in slices of work separated by rests, so that it never holds the app's main process for a whole scan and uses at most the configured share of the time, and shall run at most one scan of any folder at once. |
+| NFR-022 | Ubiquitous | The system shall rest no longer than the configured cap after any slice, so that time spent waiting for a slow disk is not repaid with a rest longer than the cap. |

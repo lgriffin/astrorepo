@@ -5,6 +5,7 @@ import os from 'os'
 import path from 'path'
 import { setupTestDb, teardownTestDb } from '../helpers/setup'
 import { fitsBytes } from '../helpers/fits'
+import type { ScanFileCounts } from '../../src/shared/types'
 
 let sqlite: Database.Database
 
@@ -129,13 +130,31 @@ describe('FITS scan ingest', () => {
   })
 
   it('[ING-007] Given a folder, When scanned and scanned again, Then progress counts what was found, read, kept and set aside', async () => {
-    const first: { filesFound: number; filesToRead: number; filesRead: number; filesUnchanged: number; quarantined: number }[] = []
+    const first: ScanFileCounts[] = []
     await startFolderScan(root, { pacer: fast(), onProgress: p => first.push(p) })
-    expect(first.at(-1)).toEqual({ filesFound: 3, filesToRead: 3, filesRead: 3, filesUnchanged: 0, quarantined: 1 })
+    const stepStartedAt = expect.any(Number)
+    expect(first.at(-1)).toEqual({ step: 'linking', stepStartedAt, filesFound: 3, filesChecked: 3, filesToRead: 3, filesRead: 3, filesUnchanged: 0, quarantined: 1 })
 
     const again: typeof first = []
     await startFolderScan(root, { pacer: fast(), onProgress: p => again.push(p) })
-    expect(again.at(-1)).toEqual({ filesFound: 3, filesToRead: 0, filesRead: 0, filesUnchanged: 2, quarantined: 1 })
+    expect(again.at(-1)).toEqual({ step: 'linking', stepStartedAt, filesFound: 3, filesChecked: 3, filesToRead: 0, filesRead: 0, filesUnchanged: 2, quarantined: 1 })
+  })
+
+  it('[ING-016] Given a folder of many files, When scanned, Then every step reports a count that grows, in order', async () => {
+    addLights(250)
+    const seen: ScanFileCounts[] = []
+    await startFolderScan(root, { pacer: fast(), onProgress: p => seen.push(p) })
+
+    expect([...new Set(seen.map(p => p.step))]).toEqual(['finding', 'checking', 'reading', 'linking'])
+    const found = seen.filter(p => p.step === 'finding').map(p => p.filesFound)
+    const checked = seen.filter(p => p.step === 'checking').map(p => p.filesChecked)
+    expect(found.length).toBeGreaterThan(1)
+    expect(checked).toEqual([0, 100, 200, 253])
+    expect(found).toEqual([...found].sort((a, b) => a - b))
+    // Every file read is counted as it is read, not a batch at a time.
+    const read = seen.filter(p => p.step === 'reading').map(p => p.filesRead)
+    expect(read.slice(0, 4)).toEqual([0, 1, 2, 3])
+    expect(read.at(-1)).toBe(253)
   })
 
   it('[ING-014] Given a scan cancelled part way, When scanned again, Then what was read is kept and only the rest is read', async () => {

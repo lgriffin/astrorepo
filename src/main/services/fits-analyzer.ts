@@ -22,6 +22,9 @@ interface WalkedFile {
   sessionFolder: string | null
 }
 
+/** Files between live progress reports while finding and checking (ING-016). */
+const PROGRESS_EVERY = 100
+
 /**
  * Walks the folder reading each directory as a stream rather than one big listing, resting at
  * the pacer's checkpoints. Links are not followed, so a junction loop cannot trap it.
@@ -53,7 +56,7 @@ async function walkFitsFiles(dir: string, pacer: ScanPacer, onFound: (count: num
         } else if (entry.isFile() && frameFileKind(entry.name) !== null) {
           // FITS and camera RAW (RIG-001): RAW frames join the same index from their EXIF.
           results.push({ filePath: fullPath, folderName: targetFolder, sessionFolder })
-          if (results.length % 500 === 0) onFound(results.length)
+          if (results.length % PROGRESS_EVERY === 0) onFound(results.length)
         }
         await pacer.checkpoint()
       }
@@ -62,6 +65,8 @@ async function walkFitsFiles(dir: string, pacer: ScanPacer, onFound: (count: num
       // A folder that vanishes or stops answering mid-listing is skipped, like an unreadable one.
     } finally {
       await handle.close().catch(() => undefined)
+      // Every listed folder reports too, so a tree of folders with few frames still shows movement.
+      onFound(results.length)
     }
   }
   onFound(results.length)
@@ -141,8 +146,15 @@ async function scanFolder(folderPath: string, options: FolderScanOptions): Promi
   const scanId = ulid()
   // ulid() draws fresh randomness for every id, which cost most of a large scan's time.
   const nextId = monotonicFactory()
-  const progress: FolderScanProgress = { filesFound: 0, filesToRead: 0, filesRead: 0, filesUnchanged: 0, quarantined: 0 }
+  const progress: FolderScanProgress = {
+    step: 'finding', stepStartedAt: Date.now(), filesFound: 0, filesChecked: 0, filesToRead: 0, filesRead: 0, filesUnchanged: 0, quarantined: 0
+  }
   const report = () => options.onProgress?.({ ...progress })
+  const startStep = (step: FolderScanProgress['step']) => {
+    progress.step = step
+    progress.stepStartedAt = Date.now()
+    report()
+  }
 
   sqlite.prepare(
     `INSERT INTO fits_scans (id, folder_path, file_count, total_size_bytes, status, started_at, created_at)
@@ -157,6 +169,8 @@ async function scanFolder(folderPath: string, options: FolderScanOptions): Promi
       report()
     })
     fileCount = fitsFiles.length
+    progress.filesFound = fileCount
+    startStep('checking')
 
     // Rescan fast path (ING-008): files whose size and modified time are unchanged keep their row,
     // headers, quality metrics and target link; only new or changed files are read again.
@@ -169,8 +183,11 @@ async function scanFolder(folderPath: string, options: FolderScanOptions): Promi
       } catch {
         // Vanished between the walk and the stat; treated as removed.
       }
+      progress.filesChecked++
+      if (progress.filesChecked % PROGRESS_EVERY === 0) report()
       await pacer.checkpoint()
     }
+    report()
     // Every indexed file under this folder counts, whichever scan found it: a scan of a parent
     // folder, or an earlier spelling of this one, must not leave files behind or hide them.
     const prefix = folderPath + path.sep
@@ -234,7 +251,7 @@ async function scanFolder(folderPath: string, options: FolderScanOptions): Promi
     progress.filesUnchanged = plan.unchanged.length
     progress.quarantined = stillQuarantined.size
     progress.filesToRead = toRead.length
-    report()
+    startStep('reading')
 
     // A file that cannot be parsed is set aside with the reason and the scan carries on (ING-006).
     const quarantine = sqlite.prepare(
@@ -339,12 +356,15 @@ async function scanFolder(folderPath: string, options: FolderScanOptions): Promi
       const batch: { file: WalkedFile; stamp: FileStamp; result: FitsParseResult }[] = []
       const write = () => {
         sqlite.transaction(() => { for (const b of batch) store(b.file, b.stamp, b.result) })()
-        progress.filesRead += batch.length
         report()
       }
       try {
         for (const file of toRead.slice(i, i + READ_BATCH)) {
           batch.push({ file, stamp: stamps.get(file.filePath)!, result: await readFrame(file.filePath) })
+          // Counted as each file is read, not as each batch is written: on a hard disk a batch can
+          // take half a minute. A file read is always written, even when the scan is cancelled.
+          progress.filesRead++
+          report()
           await pacer.checkpoint()
         }
       } catch (err) {
@@ -361,6 +381,7 @@ async function scanFolder(folderPath: string, options: FolderScanOptions): Promi
       `UPDATE fits_scans SET file_count = ?, total_size_bytes = ?, status = 'completed', completed_at = ? WHERE id = ?`
     ).run(fileCount, totalSize, completedAt, scanId)
 
+    startStep('linking')
     autoCreateTargetsFromScan(sqlite, scanId)
     await linkFitsFilesToTargetsPaced(scanId, () => pacer.checkpoint())
     advanceLinkedTargets(sqlite, scanId)

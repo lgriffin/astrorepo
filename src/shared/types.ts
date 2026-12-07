@@ -573,11 +573,24 @@ export interface HomeScanPhaseProgress {
   name: 'raw' | 'stacked' | 'tif' | 'images'
   status: 'pending' | 'discovering' | 'scanning_fits' | 'complete'
   foldersFound: number
+  /** Live while discovering (ING-016): folders listed and matching files counted so far. */
+  foldersSearched: number
+  filesCounted: number
+  /** The target folder being counted now, if any. */
+  currentFolder: string | null
 }
+
+/** Which part of a folder scan is running (ING-016). */
+export type ScanStep = 'finding' | 'checking' | 'reading' | 'linking'
 
 /** What a folder scan has done so far (ING-007). */
 export interface ScanFileCounts {
+  step: ScanStep
+  /** When this step began (epoch ms), for an estimate of the time left. */
+  stepStartedAt: number
   filesFound: number
+  /** Found files whose size and modified time have been checked against the index. */
+  filesChecked: number
   /** New or changed files that need their headers read. */
   filesToRead: number
   filesRead: number
@@ -594,6 +607,10 @@ export interface HomeScanProgress {
   totalTargetsFound: number
   /** Live counts for the FITS files of the phase being scanned. */
   files: ScanFileCounts | null
+  /** When the scan started (ISO time), so the page can show how long it has run (ING-016). */
+  startedAt: string | null
+  /** After the four phases: targets saved of how many. */
+  finishing: { done: number; of: number } | null
   result: HomeScanResult | null
   error: string | null
 }

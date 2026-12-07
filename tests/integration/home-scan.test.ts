@@ -65,6 +65,29 @@ describe('home folder scan', () => {
     expect((sqlite.prepare('SELECT COUNT(*) AS n FROM fits_files').get() as { n: number }).n).toBe(31)
   })
 
+  it('[ING-016] Given a home folder, When scanned, Then discovery counts folders and files as it goes and the finish counts targets saved', async () => {
+    // Records each phase's live counts whenever the scan rests, as a poll from the page would.
+    const seen: ReturnType<typeof getHomeScanProgress>[] = []
+    let tick = 0
+    const watching = (signal: AbortSignal) => new ScanPacer(signal, { sliceMs: 0, dutyCycle: 0.5 }, () => tick++, async () => {
+      seen.push(getHomeScanProgress())
+      await Promise.resolve()
+    })
+    startHomeScan(home, watching)
+    expect(getHomeScanProgress().startedAt).toEqual(expect.any(String))
+    const done = await settled()
+    expect(done.status).toBe('done')
+
+    const discovering = seen.map(p => p.phases[0]).filter(p => p.status === 'discovering')
+    // Each folder is named as it is opened, before a slow disk answers.
+    expect(discovering.some(p => p.currentFolder === 'M 31')).toBe(true)
+    expect(discovering.some(p => p.currentFolder === path.join('M 31', '2026-09-01') && p.filesCounted > 0)).toBe(true)
+    const counted = discovering.map(p => p.filesCounted)
+    expect(counted).toEqual([...counted].sort((a, b) => a - b))
+    expect(done.phases[0]).toMatchObject({ foldersSearched: 3, filesCounted: 30, currentFolder: null })
+    expect(done.finishing).toEqual({ done: 1, of: 1 })
+  })
+
   it('[ING-014] Given a running scan, When cancelled, Then it stops, says so, and a new scan can start', async () => {
     startHomeScan(home)
     expect(startHomeScan(home)).toEqual({ started: false, reason: 'Scan already in progress' })

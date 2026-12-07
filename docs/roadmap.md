@@ -86,7 +86,9 @@ app has run on real data on the Windows PC and the licence is settled.
 - **Ingest reshaped around the existing scanner** (spec 011): SHA-256 instead of BLAKE3 (native
   in Node, so faster), sampled hashing so only likely duplicates are read in full, and no
   asset/location tables until the Postgres store. Indexing TIFF/PNG/JPEG (ING-002) moves to the NAS core-api.
-  Live scan progress (ING-007) landed with the gentle scan (spec 018) instead.
+  Live scan progress (ING-007) landed with the gentle scan (spec 018) instead, and every step of a
+  home scan now shows a growing count and the time it has run (ING-016), so none reads as a hang.
+  Rests are capped (NFR-022): a cold folder on a slow disk no longer costs 2.5 times its delay.
 - **Seasons use the one site in Settings** (spec 012). Several sites wait for slice D, weather
   (FWD-003) waits for an optional forecast adapter, and nautical darkness stands in on summer
   nights when astronomical darkness never comes.
