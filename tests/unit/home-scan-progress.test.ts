@@ -27,8 +27,8 @@ describe('home scan progress words', () => {
     expect(fileCountsText(counts({ filesFound: 500 }))).toBe('Finding FITS files: 500 so far')
     expect(fileCountsText(counts({ step: 'checking', filesFound: 900, filesChecked: 300 }))).toBe('Checking for changes: 300 of 900 files')
     expect(fileCountsText(counts({ step: 'reading', filesToRead: 40, filesRead: 20, filesUnchanged: 860, quarantined: 2 })))
-      .toBe('Read 20 of 40 new or changed files, 860 unchanged, 2 unreadable')
-    expect(fileCountsText(counts({ step: 'reading', filesToRead: 0 }))).toBe('Read 0 of 0 new or changed files')
+      .toBe('Reading new or changed files: 20 of 40 · 860 already indexed, not read again · 2 unreadable')
+    expect(fileCountsText(counts({ step: 'reading', filesToRead: 0 }))).toBe('Reading new or changed files: 0 of 0')
     expect(fileCountsText(counts({ step: 'linking', filesFound: 900 }))).toBe('Linking 900 files to targets…')
   })
 
@@ -47,8 +47,8 @@ describe('home scan progress words', () => {
 
   it('[ING-016] Given a reading step with a clock, When shown, Then the count carries the time left; without one it does not', () => {
     const reading = counts({ step: 'reading', stepStartedAt: 0, filesToRead: 400, filesRead: 100 })
-    expect(fileCountsText(reading, 60_000)).toBe('Read 100 of 400 new or changed files · about 3 min left')
-    expect(fileCountsText(reading)).toBe('Read 100 of 400 new or changed files')
+    expect(fileCountsText(reading, 60_000)).toBe('Reading new or changed files: 100 of 400 · about 3 min left')
+    expect(fileCountsText(reading)).toBe('Reading new or changed files: 100 of 400')
     expect(fileCountsText(counts({ step: 'checking', filesFound: 400, filesChecked: 100 }), 60_000))
       .toBe('Checking for changes: 100 of 400 files · about 3 min left')
   })

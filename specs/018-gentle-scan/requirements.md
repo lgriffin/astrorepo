@@ -50,10 +50,18 @@ that wait as work and then rested 1.5 times as long again, so each cold folder c
 the disk's own delay with nothing on screen changing. Waiting on the disk never held the app up, so
 a rest is now capped at 250 ms (NFR-022); short slices of real work are paced exactly as before.
 
-Reading headers is bound by the same disk: one 2,880-byte block per file, but each a fresh seek,
-averaging 321 ms a file unpaced on Leigh's 12 TB SATA drive. Twenty thousand new files is hours of
-work however it is paced, so the count now moves with every file read rather than every twenty,
-and checking and reading show the time left at the rate kept so far.
+Reading headers is not bound by the disk. Each file costs one 2,880-byte block; on Leigh's drive the
+read usually takes 10 to 30 ms, with a rare stall of a second or more. The real scan, run over a copy
+of his index, read the last 9,096 headers at 44 ms a file, and inside the app on cached files at
+1.2 ms a file, so the scan, the pacing and the database writes add almost nothing. One run in the app
+crawled at about 620 ms a file for two hours; the cause was outside the scan, most likely other work
+on the same drive, and could not be reproduced. The count now moves with every file read rather than
+every twenty, and checking and reading show the time left at the rate kept so far, so a slow drive
+shows as a slow count rather than a stuck one.
+
+The reading line called the files kept from earlier scans "unchanged", next to the count of files
+still to read, and that read as work left to do. It now says they are already indexed and not read
+again: "Reading new or changed files: 11,521 of 20,692 · 19,978 already indexed, not read again".
 
 ## Ingest
 

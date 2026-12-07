@@ -56,10 +56,11 @@ export function fileCountsText(files: ScanFileCounts | null, now?: number): stri
     case 'linking':
       return `Linking ${n(files.filesFound)} files to targets…`
     case 'reading': {
-      const parts = [`Read ${n(files.filesRead)} of ${n(files.filesToRead)} new or changed files`]
-      if (files.filesUnchanged > 0) parts.push(`${n(files.filesUnchanged)} unchanged`)
+      // Already indexed files are named as skipped, so their count never reads as work still to do.
+      const parts = [`Reading new or changed files: ${n(files.filesRead)} of ${n(files.filesToRead)}`]
+      if (files.filesUnchanged > 0) parts.push(`${n(files.filesUnchanged)} already indexed, not read again`)
       if (files.quarantined > 0) parts.push(`${n(files.quarantined)} unreadable`)
-      return parts.join(', ') + left(files.filesRead, files.filesToRead)
+      return parts.join(' · ') + left(files.filesRead, files.filesToRead)
     }
   }
 }
