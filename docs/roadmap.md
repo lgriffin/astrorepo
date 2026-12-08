@@ -101,7 +101,9 @@ app has run on real data on the Windows PC and the licence is settled.
 - **Ingest reshaped around the existing scanner** (spec 011): SHA-256 instead of BLAKE3 (native
   in Node, so faster), sampled hashing so only likely duplicates are read in full, and no
   asset/location tables until the Postgres store. Indexing TIFF/PNG/JPEG (ING-002) moves to the NAS core-api.
-  Live scan progress (ING-007) landed with the gentle scan (spec 018) instead.
+  Live scan progress (ING-007) landed with the gentle scan (spec 018) instead, and every step of a
+  home scan now shows a growing count and the time it has run (ING-016), so none reads as a hang.
+  Rests are capped (NFR-025), so a long slice is never repaid with a long silence.
 - **The gentle scan paces by busy time** (spec 018, NFR-022, November 2026). Pacing by the clock
   rested for every wait on the disk, which made a 21,000-file library on Windows crawl; slices now
   count only the main process's running time, with four files in flight and one read per header.
