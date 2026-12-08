@@ -20,6 +20,18 @@ describe('restAfter', () => {
     expect(GENTLE_SCAN.sliceMs).toBeLessThanOrEqual(50)
     expect(GENTLE_SCAN.dutyCycle).toBeLessThan(0.5)
   })
+
+  it('[NFR-025] Given a slice made long by waiting on a slow disk, When the scan rests, Then it rests no longer than the cap', () => {
+    // A cold folder on a sleeping disk took 5.5 s to open; uncapped, the scan then slept 8.25 s more.
+    expect(restAfter(5500, { sliceMs: 25, dutyCycle: 0.4 })).toBe(8250)
+    expect(restAfter(5500, GENTLE_SCAN)).toBe(250)
+    expect(restAfter(40, GENTLE_SCAN)).toBe(60)
+    expect(restAfter(10, GENTLE_SCAN)).toBe(0)
+  })
+
+  it('[NFR-025] Given a cap below zero, When asked, Then the scan does not rest', () => {
+    expect(restAfter(100, { sliceMs: 25, dutyCycle: 0.4, maxRestMs: -5 })).toBe(0)
+  })
 })
 
 describe('readingSecondsLeft', () => {

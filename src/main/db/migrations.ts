@@ -704,6 +704,19 @@ export function runMigrations(sqlite: Database.Database): void {
       UNIQUE (experiment_id, letter)
     );
   `)
+
+  // Migration: whether each gallery TIFF is a linear stack (specs/031-gallery, GAL-015). Worked out
+  // from the pixels once and kept until the file's size or modified time changes; linear is null
+  // when the file could not be read.
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS picture_tones (
+      path TEXT PRIMARY KEY,
+      size_bytes INTEGER NOT NULL,
+      modified_ms INTEGER,
+      linear INTEGER,
+      measured_at TEXT NOT NULL
+    );
+  `)
 }
 
 function getSchemaVersion(db: Database.Database): number {

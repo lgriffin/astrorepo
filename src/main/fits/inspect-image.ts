@@ -1,8 +1,9 @@
 import fs from 'fs'
-import { inspectImage, previewImage, type ImageInspection, type ImagePreview, type PreviewChannel, type PreviewStretch, type RasterImage } from '@astro/domain'
+import { imageLooksLinear, inspectImage, previewImage, type ImageInspection, type ImagePreview, type PreviewChannel, type PreviewStretch, type RasterImage } from '@astro/domain'
 import type { WcsHeader } from '@astro/application'
 import { readFitsImage } from './image-reader'
 import { isPng, readPngImage } from './png-reader'
+import { readTiffImage } from './tiff-reader'
 
 /** Header cards a world coordinate system is read from. */
 const WCS_KEYS = ['CTYPE1', 'CTYPE2', 'CRVAL1', 'CRVAL2', 'CRPIX1', 'CRPIX2', 'CD1_1', 'CD1_2', 'CD2_1', 'CD2_2', 'CDELT1', 'CDELT2', 'CROTA1', 'CROTA2', 'NAXIS1', 'NAXIS2']
@@ -46,6 +47,23 @@ export async function readRaster(path: string): Promise<{ image: RasterImage; he
 export async function openPath(path: string, options: { maxWidth: number }): Promise<{ inspection: ImageInspection; preview: ImagePreview; header: WcsHeader }> {
   const { image, header } = await readRaster(path)
   return { inspection: inspectImage(image), preview: previewImage(image, options), header }
+}
+
+/**
+ * A gallery picture from a TIFF (GAL-014): read at preview size, keeping only the rows and columns
+ * it needs, and auto-stretched only when it looks linear, so a finished TIFF keeps its own tones.
+ */
+export async function picturePath(path: string, options: { maxWidth: number }): Promise<ImagePreview> {
+  const image = await readTiffImage(path, options)
+  return previewImage(image, { maxWidth: options.maxWidth, stretch: 'when-linear' })
+}
+
+/** The width a gallery thumbnail is read at (NFR-021); a TIFF's kind is judged at it too, so the two agree. */
+export const THUMBNAIL_WIDTH = 400
+
+/** Whether a TIFF's pixels look linear (GAL-015), judged on the same rows and columns its thumbnail keeps. */
+export async function tonesPath(path: string): Promise<boolean> {
+  return imageLooksLinear(await readTiffImage(path, { maxWidth: THUMBNAIL_WIDTH }))
 }
 
 export async function previewPath(path: string, options: { maxWidth: number; channel?: PreviewChannel; stretch?: PreviewStretch }): Promise<{ preview: ImagePreview; header: WcsHeader }> {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { Loading } from '../ui'
+import { Badge, Loading } from '../ui'
+import { KIND_TONE } from './PictureTile'
 import { GALLERY_VIEW_WIDTH } from '@shared/gallery'
 import type { GalleryDetailsView, GalleryPictureView } from '@shared/types'
 import { invoke } from '../../hooks/useIPC'
@@ -82,6 +83,11 @@ export function PictureViewer({
             <p className="text-xs text-astro-muted">
               {[picture.folder || 'Images folder', picture.size, picture.saved].filter(Boolean).join(' · ')}
             </p>
+            {picture.kind && picture.kindLabel && (
+              <Badge tone={KIND_TONE[picture.kind]} className="mt-1.5">
+                {picture.kindLabel}
+              </Badge>
+            )}
           </div>
           <button onClick={onClose} aria-label="Close" className="text-astro-muted hover:text-astro-text text-lg leading-none">
             ×

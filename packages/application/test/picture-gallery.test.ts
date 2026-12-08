@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makePictureGallery, PictureRefusedError } from '@astro/application'
-import { InMemoryObjectCatalogue, InMemoryPictureFolder, objectFacts } from '@astro/testkit'
+import { InMemoryObjectCatalogue, InMemoryPictureFolder, InMemoryPictureTones, objectFacts } from '@astro/testkit'
 import type { Site } from '@astro/domain'
 
 const DUBLIN: Site = { latitudeDeg: 53.3, longitudeDeg: -6.3, elevationM: 20 }
@@ -23,8 +23,9 @@ function world(site: Site | null = DUBLIN) {
     )
     .add(objectFacts('t-m42', { name: 'Orion Nebula', designations: ['M42'], objectType: 'emission_nebula', raHours: 5.5908, decDeg: -5.3911 }))
     .add(objectFacts('t-ngc9', { name: 'NGC 9', designations: ['NGC 9'] }))
-  const gallery = makePictureGallery({ folder, catalogue, planning: { site: async () => site } })
-  return { folder, catalogue, gallery }
+  const tones = new InMemoryPictureTones()
+  const gallery = makePictureGallery({ folder, catalogue, planning: { site: async () => site }, tones })
+  return { folder, catalogue, tones, gallery }
 }
 
 describe('browsing the gallery', () => {
@@ -36,7 +37,7 @@ describe('browsing the gallery', () => {
       .add('widefield.jpg', { modifiedAt: '2026-10-02T20:00:00Z' })
       .add('NGC9.png', { modifiedAt: '2026-10-02T20:00:00Z' })
     const listing = await gallery.browse()
-    expect(listing.root).toBe('/home/images')
+    expect(listing.roots).toEqual(['/home/images', '/home/tif'])
     expect(listing.pictures.map(p => [p.name, p.objects])).toEqual([
       ['final.png', [{ objectId: 't-m42', label: 'M42 · Orion Nebula', designations: ['M42'] }]],
       ['NGC9.png', [{ objectId: 't-ngc9', label: 'NGC 9', designations: ['NGC 9'] }]],
@@ -44,6 +45,48 @@ describe('browsing the gallery', () => {
       ['M31.png', [{ objectId: 't-m31', label: 'M31 · Andromeda Galaxy', designations: ['M31', 'NGC 224'] }]]
     ])
     expect(listing.pictures[0]).toMatchObject({ path: '/home/images/M42/final.png', folders: ['M42'], sizeBytes: 1000 })
+  })
+
+  it('[GAL-014] Given stacks exported as TIFF in the TIF folder, When browsed, Then they join the pictures, named for their objects, and can be read', async () => {
+    const { folder, gallery } = world()
+    folder.add('M31.png', { modifiedAt: '2026-10-01T20:00:00Z' }).add('tif/M42.tif', { modifiedAt: '2026-10-05T20:00:00Z', bytes: 'orion stack' })
+    const listing = await gallery.browse()
+    expect(listing.pictures.map(p => [p.path, p.objects.map(o => o.objectId)])).toEqual([
+      ['/home/tif/M42.tif', ['t-m42']],
+      ['/home/images/M31.png', ['t-m31']]
+    ])
+    expect(await gallery.picture('/home/tif/M42.tif', 400)).toMatchObject({ ok: true, mime: 'image/tiff' })
+  })
+
+  it('[GAL-015] Given a linear stack, a processed TIFF, an unreadable TIFF and a PNG, When browsed, Then each has its kind, and only TIFFs have their pixels judged', async () => {
+    const { folder, tones, gallery } = world()
+    folder.add('M31.png').add('tif/M42.tif').add('tif/M42 processed.tif').add('tif/broken.tif')
+    tones.answers.set('/home/tif/M42 processed.tif', false)
+    tones.answers.set('/home/tif/broken.tif', 'unreadable')
+    const kinds = Object.fromEntries((await gallery.browse()).pictures.map(p => [p.name, p.kind]))
+    expect(kinds).toEqual({ 'M31.png': 'finished', 'M42.tif': 'linear-stack', 'M42 processed.tif': 'processed-tiff', 'broken.tif': null })
+    expect(tones.measured.sort()).toEqual(['/home/tif/M42 processed.tif', '/home/tif/M42.tif', '/home/tif/broken.tif'])
+    expect((await gallery.details('/home/tif/M42.tif')).picture.kind).toBe('linear-stack')
+  })
+
+  it('[GAL-015] Given TIFFs judged on an earlier visit, When browsed again, Then their kinds are kept rather than read again, until a file changes', async () => {
+    const { folder, tones, gallery } = world()
+    folder.add('tif/M42.tif', { sizeBytes: 100 })
+    await gallery.browse()
+    await gallery.browse()
+    expect(tones.measured).toEqual(['/home/tif/M42.tif'])
+    folder.add('tif/M42.tif', { sizeBytes: 200 })
+    tones.answers.set('/home/tif/M42.tif', false)
+    expect((await gallery.browse()).pictures[0].kind).toBe('processed-tiff')
+    expect(tones.measured).toEqual(['/home/tif/M42.tif', '/home/tif/M42.tif'])
+  })
+
+  it('[GAL-011] [GAL-014] Given the TIF folder gone since the gallery was opened, When a TIFF listed before is asked for, Then it is refused', async () => {
+    const { folder, gallery } = world()
+    folder.add('tif/M42.tif')
+    await gallery.browse()
+    folder.folders = ['images']
+    await expect(gallery.picture('/home/tif/M42.tif', 400)).rejects.toThrow(PictureRefusedError)
   })
 
   it('[GAL-001] Given pictures of the same time or none, When browsed, Then they come by name, undated last', async () => {
@@ -56,8 +99,8 @@ describe('browsing the gallery', () => {
     const { folder, gallery } = world()
     folder.add('M31.png')
     await gallery.browse()
-    folder.rootPath = null
-    expect(await gallery.browse()).toEqual({ root: null, pictures: [] })
+    folder.home = null
+    expect(await gallery.browse()).toEqual({ roots: [], pictures: [] })
     await expect(gallery.picture('/home/images/M31.png', 400)).rejects.toThrow(PictureRefusedError)
   })
 
@@ -137,7 +180,7 @@ describe('a picture’s side panel', () => {
   it('[GAL-011] Given a path the folder never listed, When its panel is asked for, Then it is refused', async () => {
     const { gallery } = world()
     await expect(gallery.details('C:/Windows/system.ini')).rejects.toThrow(PictureRefusedError)
-    await expect(gallery.details('C:/Windows/system.ini')).rejects.toThrow(/not in the images folder/)
+    await expect(gallery.details('C:/Windows/system.ini')).rejects.toThrow(/not in the images or TIF folder/)
   })
 })
 
@@ -169,7 +212,7 @@ describe('reading a picture', () => {
     const { folder, gallery } = world()
     folder.add('M31.png')
     await gallery.browse()
-    folder.rootPath = '/other/images'
+    folder.home = '/other'
     await expect(gallery.picture('/home/images/M31.png', 400)).rejects.toThrow(PictureRefusedError)
     await expect(gallery.details('/home/images/M31.png')).rejects.toThrow(PictureRefusedError)
     expect(folder.reads).toEqual([])

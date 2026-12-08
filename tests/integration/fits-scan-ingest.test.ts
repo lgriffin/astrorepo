@@ -132,11 +132,32 @@ describe('FITS scan ingest', () => {
   it('[ING-007] Given a folder, When scanned and scanned again, Then progress counts what was found, read, kept and set aside', async () => {
     const first: ScanFileCounts[] = []
     await startFolderScan(root, { pacer: fast(), onProgress: p => first.push(p) })
-    expect(first.at(-1)).toEqual({ filesFound: 3, filesChecked: 3, filesToRead: 3, filesRead: 3, filesUnchanged: 0, quarantined: 1, secondsLeft: null })
+    const stepStartedAt = expect.any(Number)
+    expect(first.at(-1)).toEqual({ step: 'linking', stepStartedAt, filesFound: 3, filesChecked: 3, filesToRead: 3, filesRead: 3, filesUnchanged: 0, quarantined: 1, secondsLeft: null })
 
     const again: typeof first = []
     await startFolderScan(root, { pacer: fast(), onProgress: p => again.push(p) })
-    expect(again.at(-1)).toEqual({ filesFound: 3, filesChecked: 3, filesToRead: 0, filesRead: 0, filesUnchanged: 2, quarantined: 1, secondsLeft: null })
+    expect(again.at(-1)).toEqual({ step: 'linking', stepStartedAt, filesFound: 3, filesChecked: 3, filesToRead: 0, filesRead: 0, filesUnchanged: 2, quarantined: 1, secondsLeft: null })
+  })
+
+  it('[ING-016] Given a folder of many files, When scanned, Then every step reports a count that grows, in order', async () => {
+    addLights(250)
+    const seen: ScanFileCounts[] = []
+    await startFolderScan(root, { pacer: fast(), onProgress: p => seen.push(p) })
+
+    expect([...new Set(seen.map(p => p.step))]).toEqual(['finding', 'checking', 'reading', 'linking'])
+    const found = seen.filter(p => p.step === 'finding').map(p => p.filesFound)
+    expect(found.length).toBeGreaterThan(1)
+    expect(found).toEqual([...found].sort((a, b) => a - b))
+    // Checked and read grow list by list as each comes back from the readers (NFR-023), to the end.
+    const ascending = (xs: number[]) => expect(xs).toEqual([...xs].sort((a, b) => a - b))
+    const checked = seen.filter(p => p.step === 'checking').map(p => p.filesChecked)
+    const read = seen.filter(p => p.step === 'reading').map(p => p.filesRead)
+    ascending(checked)
+    ascending(read)
+    expect(new Set(checked).size).toBeGreaterThan(1)
+    expect(checked.at(-1)).toBe(253)
+    expect(read.at(-1)).toBe(253)
   })
 
   it('[ING-014] Given a scan cancelled part way, When scanned again, Then what was read is kept and only the rest is read', async () => {
