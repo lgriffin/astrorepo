@@ -1,18 +1,21 @@
 import type { Worker } from 'worker_threads'
 import type { ImagePixels, WcsHeader } from '@astro/application'
 import type { ImageInspection, ImagePreview, PreviewChannel, PreviewStretch } from '@astro/domain'
-import { openPath, previewPath } from '../fits/inspect-image'
+import { openPath, picturePath, previewPath, tonesPath } from '../fits/inspect-image'
 
 export type PixelsRequest =
   | { id: number; op: 'open'; path: string; maxWidth: number }
   | { id: number; op: 'preview'; path: string; maxWidth: number; channel?: PreviewChannel; stretch?: PreviewStretch }
+  | { id: number; op: 'picture'; path: string; maxWidth: number }
+  | { id: number; op: 'tones'; path: string }
 
 export type PixelsReply =
-  | { id: number; inspection?: ImageInspection; preview: ImagePreview; header: WcsHeader }
+  | { id: number; inspection?: ImageInspection; preview: ImagePreview; header?: WcsHeader }
+  | { id: number; linear: boolean }
   | { id: number; error: string }
 
 type Opened = { inspection: ImageInspection; preview: ImagePreview; header: WcsHeader }
-type Answer = { inspection?: ImageInspection; preview: ImagePreview; header: WcsHeader }
+type Answer = { inspection?: ImageInspection; preview?: ImagePreview; header?: WcsHeader; linear?: boolean }
 
 /**
  * Runs each task once the one before has settled. The worker reads requests through one of these,
@@ -30,7 +33,12 @@ export function serialQueue(): <T>(task: () => Promise<T>) => Promise<T> {
 /** The worker's answer to one request, and the preview bytes to hand over rather than copy. */
 export async function answerPixels(request: PixelsRequest): Promise<{ reply: PixelsReply; transfer: ArrayBuffer[] }> {
   try {
-    const read = request.op === 'open' ? await openPath(request.path, { maxWidth: request.maxWidth }) : await previewPath(request.path, { maxWidth: request.maxWidth, channel: request.channel, stretch: request.stretch })
+    if (request.op === 'tones') return { reply: { id: request.id, linear: await tonesPath(request.path) }, transfer: [] }
+    const read = request.op === 'open'
+      ? await openPath(request.path, { maxWidth: request.maxWidth })
+      : request.op === 'picture'
+        ? { preview: await picturePath(request.path, { maxWidth: request.maxWidth }) }
+        : await previewPath(request.path, { maxWidth: request.maxWidth, channel: request.channel, stretch: request.stretch })
     return { reply: { id: request.id, ...read }, transfer: [read.preview.data.buffer as ArrayBuffer] }
   } catch (error) {
     return { reply: { id: request.id, error: error instanceof Error ? error.message : String(error) }, transfer: [] }
@@ -60,6 +68,18 @@ export class NodeImagePixels implements ImagePixels {
     return this.send({ id: this.nextId++, op: 'preview', path, ...options }) as Promise<{ preview: ImagePreview; header: WcsHeader }>
   }
 
+  /** A TIFF as a gallery picture (GAL-014): read at preview size and stretched only when it looks linear. */
+  async picture(path: string, options: { maxWidth: number }): Promise<ImagePreview> {
+    if (!this.createWorker) return picturePath(path, options)
+    return (await this.send({ id: this.nextId++, op: 'picture', path, ...options })).preview!
+  }
+
+  /** Whether a TIFF's pixels look linear (GAL-015), judged as its thumbnail is. */
+  async tones(path: string): Promise<boolean> {
+    if (!this.createWorker) return tonesPath(path)
+    return (await this.send({ id: this.nextId++, op: 'tones', path })).linear === true
+  }
+
   /** Stops the worker; anything still being read fails. */
   async dispose(): Promise<void> {
     const worker = this.worker
@@ -84,7 +104,12 @@ export class NodeImagePixels implements ImagePixels {
       if (!waiting) return
       this.pending.delete(reply.id)
       if ('error' in reply) waiting.reject(new Error(reply.error))
-      else waiting.resolve(reply.inspection ? { inspection: reply.inspection, preview: reply.preview, header: reply.header } : { preview: reply.preview, header: reply.header })
+      else {
+        // Only the answer comes back, not the request's id.
+        const answer: Answer & { id?: number } = { ...reply }
+        delete answer.id
+        waiting.resolve(answer)
+      }
       // An idle worker must not keep the app from quitting.
       if (this.pending.size === 0) worker.unref()
     })
