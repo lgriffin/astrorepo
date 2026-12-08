@@ -4,6 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { bindingFolder, fetchElectronSqlite } from '../../scripts/native/electron-sqlite.mjs'
+import { electronBinaryMissing, ensureElectron } from '../../scripts/native/ensure-electron.mjs'
 import { electronSqliteBinding, databaseOpenFailure } from '../../src/main/db/native-binding'
 import { diagnose, report, type DoctorFacts } from '../../scripts/doctor/checks'
 import { runGates, summary, QUICK_GATES, TEST_GATE, type Gate } from '../../scripts/verify/gates'
@@ -130,6 +131,29 @@ describe('Electron gets its own better-sqlite3 build (spec 045)', () => {
     fs.rmSync(path.join(root, 'node_modules', 'electron'), { recursive: true })
     expect(fetchElectronSqlite({ root, env: {}, log: () => {}, run: () => ({ ok: true, output: '' }) })).toBe('skipped')
     expect(fetchElectronSqlite({ root: checkout(), env: { ASTROREPO_SKIP_ELECTRON_NATIVE: '1' }, log: () => {}, run: () => ({ ok: true, output: '' }) })).toBe('skipped')
+  })
+
+  it('[DEV-027] Given the Electron binary in place, missing, fetched or failing to fetch, When the dev start checks, Then it runs the installer only when missing and says how to fix a failure', () => {
+    const dir = path.join('nm', 'electron')
+    const ran: string[] = []
+    const lines: string[] = []
+    let present = true
+    const exists = (p: string) => p === path.join(dir, 'path.txt') && present
+    const run = (d: string) => { ran.push(d); present = true }
+    expect(ensureElectron({ electronDir: dir, exists, run, log: l => lines.push(l) })).toBe('present')
+    expect(ran).toEqual([])
+    present = false
+    expect(electronBinaryMissing(dir, exists)).toBe(true)
+    expect(ensureElectron({ electronDir: dir, exists, run, log: l => lines.push(l) })).toBe('fetched')
+    expect(ran).toEqual([dir])
+    expect(lines[0]).toMatch(/Electron binary is missing/)
+    present = false
+    const failing = () => { throw new Error('getaddrinfo ENOTFOUND github.com') }
+    lines.length = 0
+    expect(ensureElectron({ electronDir: dir, exists, run: failing, log: l => lines.push(l) })).toBe('failed')
+    expect(lines.join('\n')).toMatch(/ENOTFOUND[\s\S]*node node_modules\/electron\/install\.js[\s\S]*npm run doctor/)
+    // An installer that runs but leaves no binary is a failure too.
+    expect(ensureElectron({ electronDir: dir, exists, run: () => {}, log: () => {} })).toBe('failed')
   })
 
   it('[DEV-007] Given the database fails to open at start, When the app reports it, Then a development checkout is told the command that fixes it', () => {

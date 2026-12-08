@@ -25,7 +25,8 @@ the tests are explained in [docs/testing/README.md](docs/testing/README.md).
    app), so no C++ tools are needed on most machines. `npm run doctor` checks Node, both builds,
    Electron and the git hooks, and prints the command that fixes each problem it finds.
 4. Start the app with `npm run dev`, or over a made-up library with `npm run demo` then
-   `npm run dev:demo`.
+   `npm run dev:demo`. If npm skipped Electron's install script (it does when install scripts are
+   not allowed), `npm run dev` downloads the Electron binary first.
 
 ### On macOS or Linux
 

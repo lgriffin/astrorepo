@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "predev": "node scripts/native/ensure-electron.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
