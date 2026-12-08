@@ -11,6 +11,9 @@ import {
   downsample,
   histogram,
   inspectImage,
+  imageLooksLinear,
+  LINEAR_P99,
+  looksLinear,
   mtf,
   PREVIEW_MAX_WIDTH,
   previewImage,
@@ -258,6 +261,69 @@ describe('a preview with the image’s own tones', () => {
     const auto = previewImage(wide, { maxWidth: 4 })
     expect([linear.width, linear.height, linear.scale]).toEqual([auto.width, auto.height, auto.scale])
     expect([...linear.data]).toEqual([255, 255, 255, 255])
+  })
+})
+
+describe('a preview stretched only when the image is linear', () => {
+  // 101 values from 0 to `top`: the 99th percentile is the second highest.
+  const ramp = (top: number) => Float32Array.from({ length: 101 }, (_, i) => (i / 100) * top)
+
+  it('[GAL-014] Given a channel whose 99th percentile is just under a tenth of the range, When judged, Then it looks linear; at a tenth it does not', () => {
+    expect(looksLinear([ramp(0.1)], { low: 0, high: 1 })).toBe(true) // 99th percentile 0.099; the brightest pixel (0.1) does not count
+    // 99 dark pixels, then the 99th percentile at exactly a tenth, then one bright star.
+    expect(looksLinear([[...Array<number>(99).fill(0), 0.1, 0.9]], { low: 0, high: 1 })).toBe(false)
+    expect(LINEAR_P99).toBe(0.1)
+  })
+
+  it('[GAL-014] Given ranges wider and narrower than one, When judged, Then the percentile is a share of the span from low to high', () => {
+    // 0.15 of a 0 to 2 range is 7.5%: linear. 0.06 above 0.5 in a 0.5 to 1 range is 12%: not.
+    expect(looksLinear([ramp(0.15)], { low: 0, high: 2 })).toBe(true)
+    expect(looksLinear([Float32Array.from(ramp(0.06), v => v + 0.5)], { low: 0.5, high: 1 })).toBe(false)
+  })
+
+  it('[GAL-014] Given a range that starts above zero, When judged, Then the percentile is measured from the range’s low end', () => {
+    // 0.5 to 0.59 in a range of 0.5 to 1.5: 9% of the span.
+    const plane = Float32Array.from(ramp(0.09), v => v + 0.5)
+    expect(looksLinear([plane], { low: 0.5, high: 1.5 })).toBe(true)
+    expect(looksLinear([plane], { low: 0, high: 1 })).toBe(false)
+  })
+
+  it('[GAL-014] Given colour planes, When one is spread over the midtones, Then the image does not look linear; NaN and empty planes do not count', () => {
+    const range = { low: 0, high: 1 }
+    expect(looksLinear([ramp(0.05), ramp(0.05), ramp(0.05)], range)).toBe(true)
+    expect(looksLinear([ramp(0.05), ramp(0.6), ramp(0.05)], range)).toBe(false)
+    expect(looksLinear([Float32Array.from([...ramp(0.05), NaN, NaN])], range)).toBe(true)
+    expect(looksLinear([new Float32Array(0)], range)).toBe(true)
+    expect(looksLinear([new Float32Array([0, 0])], { low: 0, high: 0 })).toBe(true)
+  })
+
+  it('[GAL-014] Given a linear stack and a finished picture, When previewed when linear, Then the stack is auto-stretched and the picture keeps its own tones', () => {
+    const image = (top: number): RasterImage => ({ width: 101, height: 1, planes: [ramp(top), ramp(top), ramp(top)], bayer: null, saturation: 1, black: 0, bottomUp: false })
+    const linear = image(0.03)
+    expect([...previewImage(linear, { stretch: 'when-linear' }).data]).toEqual([...previewImage(linear).data])
+    expect([...previewImage(linear, { stretch: 'when-linear' }).data]).not.toEqual([...previewImage(linear, { stretch: 'linear' }).data])
+    const finished = image(0.8)
+    expect([...previewImage(finished, { stretch: 'when-linear' }).data]).toEqual([...previewImage(finished, { stretch: 'linear' }).data])
+    expect([...previewImage(finished, { stretch: 'when-linear' }).data]).not.toEqual([...previewImage(finished).data])
+  })
+
+  it('[GAL-015] Given whole images, When judged, Then a dark stack is linear and a stretched one is not, against its ceiling or, without one, its brightest value', () => {
+    const image = (top: number, over: Partial<RasterImage> = {}): RasterImage => ({ width: 101, height: 1, planes: [ramp(top)], bayer: null, saturation: 1, black: 0, bottomUp: false, ...over })
+    expect(imageLooksLinear(image(0.03))).toBe(true)
+    expect(imageLooksLinear(image(0.8))).toBe(false)
+    // No ceiling: values within 0 to 1 are taken as Siril's range; beyond it, a ramp to its own brightest value spreads over its whole range.
+    expect(imageLooksLinear(image(0.03, { saturation: null }))).toBe(true)
+    expect(imageLooksLinear(image(300, { saturation: null }))).toBe(false)
+    // A black level raises the low end: 0.03 above a black of 0.5, out of 0.5, is 6%.
+    expect(imageLooksLinear(image(0.03, { planes: [Float32Array.from(ramp(0.03), v => v + 0.5)], black: 0.5 }))).toBe(true)
+    // A flat image without a ceiling has nothing bright: linear.
+    expect(imageLooksLinear(image(0, { saturation: null }))).toBe(true)
+  })
+
+  it('[GAL-015] Given colour planes, When one is stretched, Then the whole image is not linear, and it agrees with the thumbnail', () => {
+    const rgb: RasterImage = { width: 101, height: 1, planes: [ramp(0.03), ramp(0.03), ramp(0.6)], bayer: null, saturation: 1, black: 0, bottomUp: false }
+    expect(imageLooksLinear(rgb)).toBe(false)
+    expect([...previewImage(rgb, { stretch: 'when-linear' }).data]).toEqual([...previewImage(rgb, { stretch: 'linear' }).data])
   })
 })
 

@@ -36,6 +36,35 @@ slow and gentle on purpose, rather than fast and greedy.
   connection and its own build entry in electron-vite. Pacing keeps the main process responsive
   without either; a worker can follow if a real library shows it is needed.
 
+## Follow-up: no silent steps (ING-016)
+
+On a big library the Library page still sat on "Searching for target folders..." for a long time
+with nothing moving: discovery walks and sizes every file in raw/ before the FITS index starts, and
+checking found files for changes, linking them and saving targets reported nothing either. Every
+step now shows a count that grows (folders looked in, files counted and the folder it is opening;
+files checked of found; targets saved of how many), and the scan shows how long it has run.
+
+Timing Leigh's library found the real stall: on D: a folder not opened for a while took up to
+5.5 s to list (4 entries), while checking 955 files' sizes took 0.1 s in all. The pacer counted
+that wait as work and then rested 1.5 times as long again, so each cold folder cost about 2.5 times
+the disk's own delay with nothing on screen changing. Waiting on the disk never held the app up, so
+a rest is now capped at 250 ms (NFR-025); short slices of real work are paced exactly as before.
+(Since the 6 November update below, slices count busy time only, so the cap now guards against long
+synchronous steps rather than disk waits.)
+
+Reading headers is not bound by the disk. Each file costs one 2,880-byte block; on Leigh's drive the
+read usually takes 10 to 30 ms, with a rare stall of a second or more. The real scan, run over a copy
+of his index, read the last 9,096 headers at 44 ms a file, and inside the app on cached files at
+1.2 ms a file, so the scan, the pacing and the database writes add almost nothing. One run in the app
+crawled at about 620 ms a file for two hours; the cause was outside the scan, most likely other work
+on the same drive, and could not be reproduced. The counts move as each list comes back from the
+reader threads, and checking and reading show the time left at the rate kept so far, so a slow
+drive shows as a slow count rather than a stuck one.
+
+The reading line called the files kept from earlier scans "unchanged", next to the count of files
+still to read, and that read as work left to do. It now says they are already indexed and not read
+again: "Reading new or changed files: 11,521 of 20,692 · 19,978 already indexed, not read again".
+
 ## Ingest
 
 | ID | Pattern | Requirement |
@@ -43,7 +72,7 @@ slow and gentle on purpose, rather than fast and greedy.
 | ING-007 | Event | When a library or folder scan is running, the system shall report the files found, the new or changed files to read and how many have been read, the unchanged files kept, and the files set aside as unreadable. |
 | ING-014 | Event | When the user cancels a running scan, the system shall stop at its next checkpoint, keep every file it has already indexed, and report the scan as cancelled. |
 | ING-015 | Unwanted | If a file's header has no END card within its first 200 blocks, then the system shall treat the file as unreadable without reading the rest of it. |
-| ING-016 | Event | When a scan is checking its files for changes, the system shall report how many files have been checked; when it is reading headers and has read at least 50 files over at least 5 seconds, the system shall report about how long the rest will take at the pace kept so far. |
+| ING-016 | Event | When a home folder scan is running, the system shall show how long it has run, the folder it is opening, and, for every step (looking for target folders, finding FITS files, checking them for changes, reading headers, linking them to targets and saving targets), a count that grows as the step's files or lists finish, so that no step of a long scan looks like a hang; while checking, once 5 files over 10 seconds are checked, and while reading headers, once at least 50 files over at least 5 seconds are read, it shall report about how long the step has left at the pace kept so far. |
 
 ## Non-functional
 
@@ -53,6 +82,7 @@ slow and gentle on purpose, rather than fast and greedy.
 | NFR-022 | Ubiquitous | The system shall measure a scan's slices in the time the main process spends running code, not in time spent waiting for the disk, and, when reading on the main process, shall have at most four file stats or header reads under way at once, each header asked for four blocks at a time. |
 | NFR-023 | Ubiquitous | The desktop app shall read a scan's file stamps and FITS headers on eight reader threads, each reading one list of files at a time, and shall write each list to the index as soon as it is read, without waiting for the lists read beside it. |
 | NFR-024 | Unwanted | If a reader thread fails or cannot start, then the system shall read that list, and the rest of the scan, on the main process, and shall not set any file aside as unreadable because of it. |
+| NFR-025 | Ubiquitous | The system shall rest no longer than the configured cap after any slice, so that a long slice is not repaid with a rest longer than the cap. |
 
 ## Update, 6 November 2026: waiting is not work
 

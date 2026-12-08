@@ -1,20 +1,25 @@
-import type { ObjectCatalogue, ObjectFacts, Picture, PictureFile, PictureFolder } from '@astro/application'
+import type { ObjectCatalogue, ObjectFacts, Picture, PictureFile, PictureFolder, PictureTones } from '@astro/application'
 import type { NamedObject } from '@astro/domain'
 
 /**
- * Pictures from a script: a root folder and the files in it by path relative to the root. Reads
- * answer with the file's own bytes and say how wide they were asked to be, and every read is kept.
+ * Pictures from a script: the home folder's images and TIF folders, and the files in them by path
+ * relative to the home folder ("images/M31.png", "tif/M42.tif"); a path with no folder of its own
+ * ("M31.png") is in images. Reads answer with the file's own bytes and say how wide they were asked
+ * to be, and every read is kept.
  */
 export class InMemoryPictureFolder implements PictureFolder {
-  rootPath: string | null = '/home/images'
+  /** The home folder; null when none is set. */
+  home: string | null = '/home'
+  /** The gallery folders the home folder has. */
+  folders: string[] = ['images', 'tif']
   readonly files = new Map<string, { sizeBytes: number; modifiedAt: Date | null; bytes: string }>()
   readonly failures = new Map<string, string>()
   readonly reads: { path: string; maxWidth: number }[] = []
   listings = 0
 
-  /** Adds a picture at a path under the root ("M31.png", "M42/final.png"). */
+  /** Adds a picture at a path under the home folder ("images/M42/final.png"), or under images when it names no gallery folder ("M31.png"). */
   add(relative: string, options: { modifiedAt?: string | null; sizeBytes?: number; bytes?: string } = {}): this {
-    this.files.set(relative, {
+    this.files.set(this.underFolder(relative), {
       sizeBytes: options.sizeBytes ?? 1000,
       modifiedAt: options.modifiedAt === null ? null : new Date(options.modifiedAt ?? '2026-10-01T12:00:00Z'),
       bytes: options.bytes ?? relative
@@ -24,21 +29,21 @@ export class InMemoryPictureFolder implements PictureFolder {
 
   /** The full path of a picture added at `relative`. */
   pathOf(relative: string): string {
-    return `${this.rootPath}/${relative}`
+    return `${this.home ?? '/home'}/${this.underFolder(relative)}`
   }
 
-  async root(): Promise<string | null> {
-    return this.rootPath
+  async roots(): Promise<string[]> {
+    return this.home === null ? [] : this.folders.map(f => `${this.home}/${f}`)
   }
 
   async list(): Promise<PictureFile[]> {
     this.listings++
-    if (!this.rootPath) return []
+    if (this.home === null) return []
     return [...this.files.entries()]
-      .filter(([rel]) => /\.(png|jpe?g)$/i.test(rel) && !rel.split('/').some(p => p.startsWith('.')))
+      .filter(([rel]) => this.folders.includes(rel.split('/')[0]) && /\.(png|jpe?g|tiff?)$/i.test(rel) && !rel.split('/').some(p => p.startsWith('.')))
       .map(([rel, f]) => {
         const parts = rel.split('/')
-        return { path: this.pathOf(rel), name: parts[parts.length - 1], folders: parts.slice(0, -1), sizeBytes: f.sizeBytes, modifiedAt: f.modifiedAt }
+        return { path: `${this.home}/${rel}`, name: parts[parts.length - 1], folders: parts.slice(1, -1), sizeBytes: f.sizeBytes, modifiedAt: f.modifiedAt }
       })
   }
 
@@ -46,10 +51,38 @@ export class InMemoryPictureFolder implements PictureFolder {
     this.reads.push({ path, maxWidth })
     const failure = this.failures.get(path)
     if (failure) throw new Error(failure)
-    const rel = this.rootPath && path.startsWith(`${this.rootPath}/`) ? path.slice(this.rootPath.length + 1) : null
-    const file = rel === null ? undefined : this.files.get(rel)
+    const rel = this.home !== null && path.startsWith(`${this.home}/`) ? path.slice(this.home.length + 1) : null
+    const file = rel === null || !this.folders.includes(rel.split('/')[0]) ? undefined : this.files.get(rel)
     if (!file) throw new Error(`${path} is no longer there.`)
-    return { data: Buffer.from(file.bytes).toString('base64'), mime: /\.png$/i.test(path) ? 'image/png' : 'image/jpeg', width: null, height: null }
+    const mime = /\.png$/i.test(path) ? 'image/png' : /\.tiff?$/i.test(path) ? 'image/tiff' : 'image/jpeg'
+    return { data: Buffer.from(file.bytes).toString('base64'), mime, width: null, height: null }
+  }
+
+  private underFolder(relative: string): string {
+    return GALLERY_FOLDER_NAMES.includes(relative.split('/')[0]) ? relative : `images/${relative}`
+  }
+}
+
+const GALLERY_FOLDER_NAMES = ['images', 'tif']
+
+/**
+ * Tones from a script: each TIFF's answer by path (linear unless set), kept until the file's size or
+ * time changes, as the real adapter keeps it. `measured` lists every path whose pixels were read.
+ */
+export class InMemoryPictureTones implements PictureTones {
+  readonly answers = new Map<string, boolean | 'unreadable'>()
+  readonly measured: string[] = []
+  private readonly kept = new Map<string, { stamp: string; linear: boolean | null }>()
+
+  async linear(file: PictureFile): Promise<boolean | null> {
+    const stamp = `${file.sizeBytes}|${file.modifiedAt?.getTime() ?? null}`
+    const kept = this.kept.get(file.path)
+    if (kept?.stamp === stamp) return kept.linear
+    this.measured.push(file.path)
+    const answer = this.answers.get(file.path) ?? true
+    const linear = answer === 'unreadable' ? null : answer
+    this.kept.set(file.path, { stamp, linear })
+    return linear
   }
 }
 

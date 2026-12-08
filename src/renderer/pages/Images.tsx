@@ -8,7 +8,8 @@ import { LookbackStrip } from '../components/gallery/LookbackStrip'
 import { invoke } from '../hooks/useIPC'
 import { settingsLink } from '@shared/navigation'
 import type { GalleryPictureView, GalleryView } from '@shared/types'
-import { Loading } from '../components/ui'
+import { Loading, Tabs } from '../components/ui'
+import { filterByKind, kindChoices, type KindFilter } from '@shared/gallery'
 
 type Sort = 'newest' | 'name' | 'object'
 
@@ -45,7 +46,7 @@ export function searchPictures(pictures: GalleryPictureView[], query: string): G
 }
 
 /**
- * The gallery (specs/031-gallery): every finished picture in the images folder as a grid, and a
+ * The gallery (specs/031-gallery): every finished picture in the images and TIF folders as a grid, and a
  * viewer with a side panel on what each one shows.
  */
 export function Images(): React.ReactElement {
@@ -54,6 +55,7 @@ export function Images(): React.ReactElement {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('newest')
   const [open, setOpen] = useState<string | null>(null)
+  const [kind, setKind] = useState<KindFilter>('all')
 
   useEffect(() => {
     invoke<GalleryView>('gallery:browse')
@@ -61,7 +63,8 @@ export function Images(): React.ReactElement {
       .catch(e => setError(e instanceof Error ? e.message : String(e)))
   }, [])
 
-  const shown = useMemo(() => sortPictures(searchPictures(view?.pictures ?? [], query), sort), [view, query, sort])
+  const choices = useMemo(() => kindChoices(view?.pictures ?? []), [view])
+  const shown = useMemo(() => sortPictures(searchPictures(filterByKind(view?.pictures ?? [], kind), query), sort), [view, kind, query, sort])
   const openIndex = open === null ? -1 : shown.findIndex(p => p.path === open)
   const move = useCallback((i: number) => setOpen(shown[i]?.path ?? null), [shown])
   const close = useCallback(() => setOpen(null), [])
@@ -84,13 +87,13 @@ export function Images(): React.ReactElement {
     )
   }
 
-  if (!view.root) {
+  if (view.roots.length === 0) {
     return (
       <PageContainer>
         <Card title="Gallery" className="max-w-lg">
           <EmptyState action={<Link to={settingsLink('folders')} className="text-xs text-astro-accent hover:underline">Set your home folder</Link>}>
-            The gallery shows the PNG and JPEG pictures in the images folder of your home folder. No home folder is set yet, or it has no images
-            folder.
+            The gallery shows the PNG, JPEG and TIFF pictures in the images and TIF folders of your home folder. No home folder is set yet, or it has
+            neither folder.
           </EmptyState>
         </Card>
       </PageContainer>
@@ -100,17 +103,20 @@ export function Images(): React.ReactElement {
   const named = view.pictures.filter(p => p.objects.length > 0).length
 
   return (
-    <PageContainer subtitle={`${view.pictures.length} pictures in ${view.root}, ${named} named for a catalogue object`}>
+    <PageContainer subtitle={`${view.pictures.length} pictures in ${view.roots.join(' and ')}, ${named} named for a catalogue object`}>
       {view.pictures.length === 0 ? (
         <Card title="Gallery" className="max-w-lg">
-          <EmptyState action={<button onClick={() => invoke('home:open-folder', { folder_path: view.root })} className="text-xs text-astro-accent hover:underline">Open the images folder</button>}>
-            No PNG or JPEG pictures are in the images folder yet. Save your finished pictures there, named after their object (M31.png), and they will
-            appear here.
+          <EmptyState action={<button onClick={() => invoke('home:open-folder', { folder_path: view.roots[0] })} className="text-xs text-astro-accent hover:underline">Open the folder</button>}>
+            No PNG, JPEG or TIFF pictures are in the images or TIF folder yet. Save your finished pictures there, named after their object (M31.png),
+            and they will appear here.
           </EmptyState>
         </Card>
       ) : (
         <div className="space-y-4">
-          <LookbackStrip pictures={view.pictures} onOpen={path => (setQuery(''), setOpen(path))} />
+          <LookbackStrip pictures={view.pictures} onOpen={path => (setQuery(''), setKind('all'), setOpen(path))} />
+          {choices.length > 2 && (
+            <Tabs label="Show pictures of one kind" tabs={choices.map(c => ({ id: c.id, label: c.label, badge: c.count }))} active={kind} onChange={setKind} />
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <input
               type="search"
@@ -131,11 +137,11 @@ export function Images(): React.ReactElement {
                 </option>
               ))}
             </select>
-            {query && <span className="text-xs text-astro-muted">{shown.length} shown</span>}
+            {(query || kind !== 'all') && <span className="text-xs text-astro-muted">{shown.length} shown</span>}
           </div>
 
           {shown.length === 0 ? (
-            <EmptyState>No picture matches “{query}”.</EmptyState>
+            <EmptyState>{query ? `No picture of this kind matches “${query}”.` : 'No picture of this kind.'}</EmptyState>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3">
               {shown.map(p => (
