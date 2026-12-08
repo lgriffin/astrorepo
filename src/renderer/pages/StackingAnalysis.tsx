@@ -5,6 +5,8 @@ import { StatCard } from '../components/common/StatCard'
 import { useToast } from '../contexts/ToastContext'
 import { invoke } from '../hooks/useIPC'
 import { formatSize } from '../utils/format'
+import { Loading } from '../components/ui'
+import { EmptyState } from '../components/common/Card'
 import type {
   StackingSummary, StackingSummaryRow, StackedWithSubFrames, SubFrameInfo,
   TargetIntegrationProgress, FilterProgress
@@ -41,14 +43,14 @@ export function StackingAnalysis(): React.ReactElement {
 
   if (loading) {
     return (
-      <PageContainer title="Stacking Analysis" subtitle="Loading...">
-        <div className="text-center py-12 text-astro-muted">Loading stacking data...</div>
+      <PageContainer>
+        <Loading label="Loading the stacks" rows={5} />
       </PageContainer>
     )
   }
 
   return (
-    <PageContainer title="Stacking Analysis" subtitle="Integration summary, sub-frame breakdown, and progress tracking">
+    <PageContainer>
       <div className="space-y-8">
         <StackingSummarySection summary={summary} />
         <SubFrameBreakdownSection rows={summary?.rows ?? []} />
@@ -66,8 +68,8 @@ function StackingSummarySection({ summary }: { summary: StackingSummary | null }
 
   if (!summary || summary.totalStacked === 0) {
     return (
-      <Section title="Stacking Summary">
-        <p className="text-astro-muted text-sm">No stacked files found. Run a FITS scan to detect stacked masters.</p>
+      <Section title="Stacking summary">
+        <EmptyState action={<Link to="/library" className="text-xs text-astro-accent hover:underline">Scan your library</Link>}>No stacked files yet. A library scan finds your stacked masters.</EmptyState>
       </Section>
     )
   }
@@ -81,22 +83,22 @@ function StackingSummarySection({ summary }: { summary: StackingSummary | null }
   })
 
   return (
-    <Section title="Stacking Summary">
+    <Section title="Stacking summary">
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
-        <StatCard label="Stacked Masters" value={summary.totalStacked} compact />
-        <StatCard label="Combined Subs" value={summary.totalNcombine} compact />
-        <StatCard label="Total Integration" value={formatHours(summary.totalIntegrationSec)} compact />
+        <StatCard label="Stacked masters" value={summary.totalStacked} compact />
+        <StatCard label="Combined subs" value={summary.totalNcombine} compact />
+        <StatCard label="Total integration" value={formatHours(summary.totalIntegrationSec)} amount={summary.totalIntegrationSec} compact />
         <StatCard label="Software" value={summary.softwareUsed.join(', ') || 'Unknown'} compact />
         <StatCard label="Filters" value={summary.filtersUsed.join(', ') || 'None'} compact />
       </div>
 
       <div className="flex gap-3 mb-3">
-        <select value={targetFilter} onChange={e => setTargetFilter(e.target.value)}
+        <select aria-label="Target" value={targetFilter} onChange={e => setTargetFilter(e.target.value)}
           className="px-3 py-2 bg-astro-surface border border-astro-border rounded-lg text-astro-text text-sm">
           <option value="">All Targets</option>
           {targets.map(t => <option key={t} value={t}>{t}</option>)}
         </select>
-        <select value={filterFilter} onChange={e => setFilterFilter(e.target.value)}
+        <select aria-label="Filter" value={filterFilter} onChange={e => setFilterFilter(e.target.value)}
           className="px-3 py-2 bg-astro-surface border border-astro-border rounded-lg text-astro-text text-sm">
           <option value="">All Filters</option>
           {summary.filtersUsed.map(f => <option key={f} value={f}>{f}</option>)}
@@ -179,14 +181,14 @@ function SubFrameBreakdownSection({ rows }: { rows: StackingSummaryRow[] }): Rea
 
   if (rows.length === 0) {
     return (
-      <Section title="Sub-frame Breakdown">
-        <p className="text-astro-muted text-sm">No stacked files to analyze.</p>
+      <Section title="Sub-frame breakdown">
+        <EmptyState>The frames inside each stack show here once there are stacked files.</EmptyState>
       </Section>
     )
   }
 
   return (
-    <Section title="Sub-frame Breakdown">
+    <Section title="Sub-frame breakdown">
       <p className="text-astro-muted text-xs mb-3">Click a stacked master to see its constituent sub-frames.</p>
       <div className="space-y-1">
         {rows.map(row => {
@@ -197,11 +199,13 @@ function SubFrameBreakdownSection({ rows }: { rows: StackingSummaryRow[] }): Rea
           return (
             <div key={row.fileId} className="border border-astro-border rounded-lg overflow-hidden">
               <button
+                type="button"
                 onClick={() => handleExpand(row.fileId)}
+                aria-expanded={isExpanded}
                 className="w-full flex items-center justify-between px-4 py-2.5 text-sm hover:bg-astro-bg/50 text-left"
               >
                 <div className="flex items-center gap-3">
-                  <span className="text-astro-accent">{isExpanded ? '▾' : '▸'}</span>
+                  <span className="text-astro-accent" aria-hidden="true">{isExpanded ? '▾' : '▸'}</span>
                   <span className="text-astro-text font-medium">{row.targetName ?? row.fileName}</span>
                   {row.filter && <span className="px-1.5 py-0.5 bg-astro-bg rounded text-xs text-astro-muted">{row.filter}</span>}
                 </div>
@@ -215,7 +219,7 @@ function SubFrameBreakdownSection({ rows }: { rows: StackingSummaryRow[] }): Rea
               {isExpanded && (
                 <div className="px-4 pb-3 border-t border-astro-border/50">
                   {isLoading ? (
-                    <p className="py-3 text-astro-muted text-sm">Loading sub-frames...</p>
+                    <Loading label="Loading the frames" className="py-3" />
                   ) : data ? (
                     <SubFrameTable data={data} />
                   ) : (
@@ -239,7 +243,7 @@ function SubFrameTable({ data }: { data: StackedWithSubFrames }): React.ReactEle
       <div className="flex items-center gap-3 mb-2 text-xs">
         <span className="text-astro-muted">Matched {data.matchedCount} sub-frames</span>
         {mismatch && (
-          <span className="text-yellow-400">Expected {data.ncombine} (ncombine)</span>
+          <span className="text-astro-warning">Expected {data.ncombine} (ncombine)</span>
         )}
       </div>
       {data.subFrames.length === 0 ? (
@@ -268,9 +272,9 @@ function SubFrameTable({ data }: { data: StackedWithSubFrames }): React.ReactEle
 }
 
 function SubFrameRow({ sf }: { sf: SubFrameInfo }): React.ReactElement {
-  const qColor = sf.qualityFlag === 'good' ? 'text-green-400'
-    : sf.qualityFlag === 'warning' ? 'text-yellow-400'
-    : sf.qualityFlag === 'reject' ? 'text-red-400'
+  const qColor = sf.qualityFlag === 'good' ? 'text-astro-success'
+    : sf.qualityFlag === 'warning' ? 'text-astro-warning'
+    : sf.qualityFlag === 'reject' ? 'text-astro-danger'
     : 'text-astro-muted'
 
   return (
@@ -301,26 +305,31 @@ function IntegrationProgressSection({ targets, onGoalChanged }: {
 
   if (targets.length === 0) {
     return (
-      <Section title="Integration Progress">
-        <p className="text-astro-muted text-sm">No linked light frames found. Run a FITS scan and link files to targets.</p>
+      <Section title="Integration progress">
+        <EmptyState action={<Link to="/library" className="text-xs text-astro-accent hover:underline">Scan your library</Link>}>No light frames linked to targets yet. A library scan finds them and links them.</EmptyState>
       </Section>
     )
   }
 
   return (
-    <Section title="Integration Progress">
+    <Section title="Integration progress">
       <p className="text-astro-muted text-xs mb-3">Per-target integration time by filter. Set goals to track progress.</p>
       <div className="space-y-1">
         {targets.map(target => (
           <div key={target.targetId} className="border border-astro-border rounded-lg overflow-hidden">
-            <button
-              onClick={() => setExpandedId(expandedId === target.targetId ? null : target.targetId)}
-              className="w-full flex items-center justify-between px-4 py-2.5 text-sm hover:bg-astro-bg/50 text-left"
-            >
+            {/* The toggle and the target's link sit side by side: a link inside a button cannot be reached by keyboard (U4). */}
+            <div className="w-full flex items-center justify-between px-4 py-2.5 text-sm hover:bg-astro-bg/50">
               <div className="flex items-center gap-3">
-                <span className="text-astro-accent">{expandedId === target.targetId ? '▾' : '▸'}</span>
-                <Link to={`/targets/${target.targetId}`} className="text-astro-accent hover:underline font-medium"
-                  onClick={e => e.stopPropagation()}>
+                <button
+                  type="button"
+                  onClick={() => setExpandedId(expandedId === target.targetId ? null : target.targetId)}
+                  aria-expanded={expandedId === target.targetId}
+                  aria-label={`Filters of ${target.targetName}`}
+                  className="text-astro-accent rounded px-1"
+                >
+                  <span aria-hidden="true">{expandedId === target.targetId ? '▾' : '▸'}</span>
+                </button>
+                <Link to={`/targets/${target.targetId}`} className="text-astro-accent hover:underline font-medium">
                   {target.targetName}
                 </Link>
               </div>
@@ -329,7 +338,7 @@ function IntegrationProgressSection({ targets, onGoalChanged }: {
                 <span>{target.filters.length} filter{target.filters.length !== 1 ? 's' : ''}</span>
                 <span>{target.sessionCount} session{target.sessionCount !== 1 ? 's' : ''}</span>
               </div>
-            </button>
+            </div>
 
             {expandedId === target.targetId && (
               <div className="px-4 pb-3 border-t border-astro-border/50">
@@ -401,7 +410,7 @@ function FilterProgressRow({ fp, targetId, onGoalChanged }: {
             </div>
             <div className="w-full h-2 bg-astro-bg rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all ${(fp.percentComplete ?? 0) >= 100 ? 'bg-green-500' : 'bg-astro-accent'}`}
+                className={`h-full rounded-full transition-all ${(fp.percentComplete ?? 0) >= 100 ? 'bg-astro-success' : 'bg-astro-accent'}`}
                 style={{ width: `${Math.min(100, fp.percentComplete ?? 0)}%` }}
               />
             </div>
@@ -416,7 +425,7 @@ function FilterProgressRow({ fp, targetId, onGoalChanged }: {
 
       <div className="flex items-center gap-1 shrink-0">
         {fp.goalSec != null ? (
-          <button onClick={handleDeleteGoal} className="text-astro-muted hover:text-red-400 text-xs px-1" title="Clear goal">
+          <button onClick={handleDeleteGoal} className="text-astro-muted hover:text-astro-danger text-xs px-1" title="Clear goal">
             x
           </button>
         ) : (
@@ -450,7 +459,7 @@ function FilterProgressRow({ fp, targetId, onGoalChanged }: {
 function Section({ title, children }: { title: string; children: React.ReactNode }): React.ReactElement {
   return (
     <div className="bg-astro-surface border border-astro-border rounded-lg p-5">
-      <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">{title}</h2>
+      <h2 className="text-base font-semibold text-astro-text mb-4">{title}</h2>
       {children}
     </div>
   )

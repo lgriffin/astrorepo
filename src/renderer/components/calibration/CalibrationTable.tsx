@@ -1,5 +1,7 @@
 import React from 'react'
 import type { CalibrationGroup } from '@shared/types'
+import { Link } from 'react-router-dom'
+import { Card, EmptyState } from '../common/Card'
 
 interface CalibrationTableProps {
   groups: CalibrationGroup[]
@@ -23,9 +25,9 @@ function typeLabel(type: string): string {
 
 function typeBadgeClass(type: string): string {
   switch (type) {
-    case 'dark': return 'bg-purple-500/20 text-purple-300'
-    case 'flat': return 'bg-sky-500/20 text-sky-300'
-    case 'bias': return 'bg-amber-500/20 text-amber-300'
+    case 'dark': return 'bg-astro-cat-1/20 text-astro-cat-1'
+    case 'flat': return 'bg-astro-cat-3/20 text-astro-cat-3'
+    case 'bias': return 'bg-astro-warning/20 text-astro-warning'
     default: return 'bg-astro-surface text-astro-muted'
   }
 }
@@ -33,9 +35,12 @@ function typeBadgeClass(type: string): string {
 export function CalibrationTable({ groups }: CalibrationTableProps): React.ReactElement {
   if (groups.length === 0) {
     return (
-      <div className="bg-astro-surface border border-astro-border rounded-lg p-6 text-center text-astro-muted">
-        No calibration frames found. Run a FITS scan to detect calibration files.
-      </div>
+      <Card title="Calibration frames">
+        <EmptyState action={<Link to="/fits-analyzer" className="text-xs text-astro-accent hover:underline">Scan a folder in FITS files</Link>}>
+          No darks, flats or biases yet. Scan the folder that holds them on FITS files; the library scan
+          only reads the raw and stacked folders.
+        </EmptyState>
+      </Card>
     )
   }
 

@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import { parseFitsFile } from '../../src/main/fits/parser'
+import { parseFitsFile, parseFitsFileAsync, MAX_HEADER_BLOCKS } from '../../src/main/fits/parser'
 
 const BLOCK_SIZE = 2880
 const RECORD_SIZE = 80
@@ -243,5 +243,57 @@ describe('FITS Parser', () => {
 
     const result = parseFitsFile(filePath)
     expect(result.imageStats).toBeNull()
+  })
+
+  it('[ING-015] Given a large file with no END card, When parsed, Then it is reported invalid after the header limit without reading the rest', async () => {
+    const filePath = path.join(os.tmpdir(), `noend-${Date.now()}-${Math.random().toString(36).slice(2)}.fit`)
+    tempFiles.push(filePath)
+    const block = Buffer.from(padRecord('SIMPLE  =                    T') + ' '.repeat(BLOCK_SIZE - RECORD_SIZE), 'ascii')
+    fs.writeFileSync(filePath, Buffer.concat(Array.from({ length: MAX_HEADER_BLOCKS + 50 }, () => block)))
+
+    for (const result of [parseFitsFile(filePath), await parseFitsFileAsync(filePath)]) {
+      expect(result.isValid).toBe(false)
+      expect(result.error).toMatch(/No END card/)
+    }
+  })
+
+  it('[ING-015] Given any FITS file, When its headers are read asynchronously, Then they match the synchronous read', async () => {
+    const records = ["SIMPLE  =                    T", "BITPIX  =                   16", "NAXIS   =                    0", "OBJECT  = 'M 31    '           / target"]
+    for (let i = 0; i < 40; i++) records.push(`KEY${String(i).padStart(4, '0')} =                    ${i}`)
+    const filePath = createTemp(records)
+    const sync = parseFitsFile(filePath)
+    const async = await parseFitsFileAsync(filePath)
+    expect(async.isValid).toBe(true)
+    expect(async.headers).toEqual(sync.headers)
+    expect(async.imageStats).toBeNull()
+
+    const missing = await parseFitsFileAsync(path.join(os.tmpdir(), 'does-not-exist.fit'))
+    expect(missing.isValid).toBe(false)
+    expect(missing.error).toMatch(/ENOENT/)
+  })
+})
+
+describe('FITS parser on malformed headers', () => {
+  it('[ING-006, FUZ-003] Given a BITPIX that is not a pixel format, with axes whose pixels would take a fraction of a byte, When stats are computed, Then there are none, at once', () => {
+    const filePath = createTemp(['SIMPLE  =                    T', 'BITPIX  =                 1e-9', 'NAXIS   =                    2', 'NAXIS1  =              1000000', 'NAXIS2  =              1000000'], Buffer.alloc(2880))
+    const started = Date.now()
+    const result = parseFitsFile(filePath, { computeStats: true })
+    expect(result.isValid).toBe(true)
+    expect(result.imageStats).toBeNull()
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  it('[ING-006, FUZ-004] Given a float image whose pixels are all NaN, When stats are computed, Then there are none rather than an infinite minimum', () => {
+    const data = Buffer.alloc(16)
+    for (let i = 0; i < 4; i++) data.writeFloatBE(NaN, i * 4)
+    const filePath = createTemp(['SIMPLE  =                    T', 'BITPIX  =                  -32', 'NAXIS   =                    2', 'NAXIS1  =                    2', 'NAXIS2  =                    2'], data)
+    expect(parseFitsFile(filePath, { computeStats: true }).imageStats).toBeNull()
+  })
+
+  it('[FUZ-005] Given values with a D exponent or too large for a double, When read, Then the D exponent is a number and the overflow stays text', () => {
+    const filePath = createTemp(['SIMPLE  =                    T', 'BITPIX  =                   16', 'NAXIS   =                    0', 'BSCALE  =                1.5D2', 'HUGE    =                1e400'])
+    const result = parseFitsFile(filePath)
+    expect(result.headerMap.get('BSCALE')?.value).toBe(150)
+    expect(result.headerMap.get('HUGE')?.value).toBe('1e400')
   })
 })

@@ -1,7 +1,24 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { PageContainer } from '../components/common/PageContainer'
+import { Card, EmptyState } from '../components/common/Card'
+import { settingsLink } from '@shared/navigation'
 import { invoke } from '../hooks/useIPC'
-import type { HomeScanProgress, HomeScanResult, HomeScanPhaseProgress } from '@shared/types'
+import type { HomeScanProgress, HomeScanResult, HomeScanPhaseProgress, ScanFileCounts } from '@shared/types'
+import { discoveryText, elapsedText, fileCountsText, finishingText } from '@shared/home-scan'
+import { Loading, Button } from '../components/ui'
+import { LibraryLayoutCard } from '../components/library/LibraryLayoutCard'
+import { pressable } from '../components/ui/pressable'
+
+/** The time now, once a second while `running`, so the elapsed time ticks between polls. */
+function useNow(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running])
+  return now
+}
 
 const PHASE_LABELS: Record<string, { title: string; description: string }> = {
   raw: { title: 'Raw', description: 'FITS files from capture sessions' },
@@ -15,10 +32,44 @@ export function Library(): React.ReactElement {
   const [scanProgress, setScanProgress] = useState<HomeScanProgress | null>(null)
   const [scanResult, setScanResult] = useState<HomeScanResult | null>(null)
   const [lastScanTime, setLastScanTime] = useState<string | null>(null)
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** False once the page has gone, so an answer still in flight schedules no further polls. */
+  const mountedRef = useRef(true)
   const [expandedTargets, setExpandedTargets] = useState<Set<string>>(new Set())
 
+  // One poll at a time: the next is asked for only after the last answer, so polls never pile up.
+  const poll = useCallback(() => {
+    if (pollRef.current) clearTimeout(pollRef.current)
+    const next = (): void => {
+      pollRef.current = setTimeout(async () => {
+        let progress: HomeScanProgress
+        try {
+          progress = await invoke<HomeScanProgress>('home:scan-progress')
+        } catch {
+          // A failed poll is tried again rather than leaving the page without updates.
+          if (mountedRef.current) next()
+          return
+        }
+        if (!mountedRef.current) return
+        setScanProgress(progress)
+        if (progress.status === 'scanning' || progress.status === 'cancelling') {
+          next()
+          return
+        }
+        pollRef.current = null
+        if (progress.status === 'done' && progress.result) {
+          setScanResult(progress.result)
+          invoke<{ value: string | null }>('settings:get', { key: 'last_library_scan' }).then(r => {
+            setLastScanTime(r.value)
+          })
+        }
+      }, 500)
+    }
+    next()
+  }, [])
+
   useEffect(() => {
+    mountedRef.current = true
     invoke<{ value: string | null }>('settings:get', { key: 'home_folder_path' }).then(r => {
       setHomeFolderSet(!!r.value)
     })
@@ -29,25 +80,30 @@ export function Library(): React.ReactElement {
       if (progress.status === 'done' && progress.result) {
         setScanProgress(progress)
         setScanResult(progress.result)
+      } else if (progress.status === 'scanning' || progress.status === 'cancelling') {
+        // A scan started before this page was opened carries on; follow it.
+        setScanProgress(progress)
+        poll()
       }
     })
     return () => {
-      if (pollRef.current) clearInterval(pollRef.current)
+      mountedRef.current = false
+      if (pollRef.current) clearTimeout(pollRef.current)
     }
-  }, [])
+  }, [poll])
 
   const startScan = useCallback(async () => {
     setScanResult(null)
     setScanProgress({
       status: 'scanning',
-      phases: [
-        { name: 'raw', status: 'pending', foldersFound: 0 },
-        { name: 'stacked', status: 'pending', foldersFound: 0 },
-        { name: 'tif', status: 'pending', foldersFound: 0 },
-        { name: 'images', status: 'pending', foldersFound: 0 },
-      ],
+      phases: (['raw', 'stacked', 'tif', 'images'] as const).map(name => ({
+        name, status: 'pending', foldersFound: 0, foldersSearched: 0, filesCounted: 0, currentFolder: null
+      })),
       currentPhaseIndex: 0,
       totalTargetsFound: 0,
+      files: null,
+      startedAt: new Date().toISOString(),
+      finishing: null,
       result: null,
       error: null
     })
@@ -56,25 +112,17 @@ export function Library(): React.ReactElement {
       setScanProgress(null)
       return
     }
+    poll()
+  }, [poll])
 
-    pollRef.current = setInterval(async () => {
-      const progress = await invoke<HomeScanProgress>('home:scan-progress')
-      setScanProgress(progress)
-
-      if (progress.status === 'done' || progress.status === 'error') {
-        if (pollRef.current) clearInterval(pollRef.current)
-        pollRef.current = null
-        if (progress.status === 'done' && progress.result) {
-          setScanResult(progress.result)
-          invoke<{ value: string | null }>('settings:get', { key: 'last_library_scan' }).then(r => {
-            setLastScanTime(r.value)
-          })
-        }
-      }
-    }, 500)
+  const cancelScan = useCallback(async () => {
+    const { cancelled } = await invoke<{ cancelled: boolean }>('home:scan-cancel')
+    // A scan that finished while the click was on its way has nothing to stop.
+    if (cancelled) setScanProgress(prev => prev && prev.status === 'scanning' ? { ...prev, status: 'cancelling' } : prev)
   }, [])
 
-  const isScanning = scanProgress?.status === 'scanning'
+  const isScanning = scanProgress?.status === 'scanning' || scanProgress?.status === 'cancelling'
+  const now = useNow(isScanning)
 
   function toggleExpand(targetId: string): void {
     setExpandedTargets(prev => {
@@ -87,42 +135,42 @@ export function Library(): React.ReactElement {
 
   if (homeFolderSet === null) {
     return (
-      <PageContainer title="Library">
-        <div className="text-astro-muted">Loading...</div>
+      <PageContainer>
+        <Loading label="Loading the library" rows={5} />
       </PageContainer>
     )
   }
 
   if (!homeFolderSet) {
     return (
-      <PageContainer title="Library" subtitle="Scan and organize your astrophotography data">
-        <div className="bg-astro-surface border border-astro-border rounded-lg p-6 max-w-lg">
-          <p className="text-sm text-astro-muted">
-            No home folder configured. Set your home folder path in{' '}
-            <a href="#/settings" className="text-astro-accent hover:underline">Settings</a>{' '}
-            to scan your library.
-          </p>
-        </div>
+      <PageContainer>
+        <Card title="Home folder" className="max-w-lg">
+          <EmptyState action={<a href={`#${settingsLink('folders')}`} className="text-xs text-astro-accent hover:underline">Choose it in Settings</a>}>
+            Choose the folder that holds your raw, stacked and finished data, then scan it here.
+          </EmptyState>
+        </Card>
       </PageContainer>
     )
   }
 
   return (
-    <PageContainer title="Library" subtitle="Scan and organize your astrophotography data">
+    <PageContainer>
       <div className="space-y-6 max-w-4xl">
+        {!isScanning && <LibraryLayoutCard place="library" />}
         <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
           <div className="flex items-center justify-between mb-2">
-            <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider">Library Scanner</h2>
-            <button
+            <h2 className="text-base font-semibold text-astro-text">Library scanner</h2>
+            <Button
+              variant="primary"
               onClick={startScan}
-              disabled={isScanning}
-              className="px-4 py-2 bg-astro-accent text-white text-sm rounded hover:bg-astro-accent/80 transition-colors disabled:opacity-50"
+              busy={isScanning}
             >
-              {isScanning ? 'Scanning...' : 'Scan Library'}
-            </button>
+              {isScanning ? 'Scanning…' : 'Scan the library'}
+            </Button>
           </div>
           <p className="text-xs text-astro-muted">
-            Scans your home folder for raw FITS, stacked masters, TIF exports, and final images.
+            Scans your home folder for raw FITS, stacked masters, TIF exports, and final images, each
+            in the folder chosen for it in <a href={`#${settingsLink('folders')}`} className="text-astro-accent hover:underline">Settings → Folders</a>.
             Discovered targets are auto-linked to catalogue collections.
           </p>
           {lastScanTime && !isScanning && (
@@ -136,8 +184,26 @@ export function Library(): React.ReactElement {
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4 space-y-3">
             <div className="flex items-center gap-3">
               <div className="w-4 h-4 border-2 border-astro-accent border-t-transparent rounded-full animate-spin" />
-              <p className="text-sm text-astro-text font-medium">Scanning home folder...</p>
+              <p className="text-sm text-astro-text font-medium flex-1">
+                {scanProgress.status === 'cancelling' ? 'Stopping the scan...' : 'Scanning home folder...'}
+                {scanProgress.startedAt && (
+                  <span className="ml-2 text-xs font-normal text-astro-muted tabular-nums">
+                    {elapsedText(now - Date.parse(scanProgress.startedAt))}
+                  </span>
+                )}
+              </p>
+              <button
+                onClick={cancelScan}
+                disabled={scanProgress.status === 'cancelling'}
+                className="px-3 py-1 text-xs border border-astro-border rounded text-astro-muted hover:text-astro-text disabled:opacity-50"
+              >
+                Cancel
+              </button>
             </div>
+            <p className="text-xs text-astro-muted">
+              The scan runs gently in the background so your PC stays usable. A big library can take a
+              while. If you cancel, files already read are kept and the next scan carries on from there.
+            </p>
 
             <div className="w-full h-1.5 bg-astro-border rounded-full overflow-hidden">
               <div
@@ -148,20 +214,24 @@ export function Library(): React.ReactElement {
 
             <div className="bg-astro-bg border border-astro-border rounded-lg p-3 space-y-2">
               {scanProgress.phases.map((phase) => (
-                <PhaseRow key={phase.name} phase={phase} />
+                <PhaseRow key={phase.name} phase={phase} files={phase.status === 'scanning_fits' ? scanProgress.files : null} now={now} />
               ))}
             </div>
 
-            {scanProgress.totalTargetsFound > 0 && (
-              <p className="text-xs text-astro-muted">
-                {scanProgress.totalTargetsFound} targets discovered so far
-              </p>
+            {finishingText(scanProgress) && (
+              <p className="text-xs text-astro-accent tabular-nums">{finishingText(scanProgress)}</p>
             )}
           </div>
         )}
 
+        {scanProgress?.status === 'cancelled' && (
+          <div className="p-3 bg-astro-surface border border-astro-border rounded text-sm text-astro-muted">
+            Scan cancelled. Files read so far are kept; scan again to carry on from there.
+          </div>
+        )}
+
         {scanProgress?.status === 'error' && (
-          <div className="p-3 bg-red-500/10 border border-red-500/30 rounded text-sm text-red-300">
+          <div className="p-3 bg-astro-danger/10 border border-astro-danger/30 rounded text-sm text-astro-danger">
             Scan failed: {scanProgress.error}
           </div>
         )}
@@ -169,7 +239,7 @@ export function Library(): React.ReactElement {
         {scanResult && (
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4 space-y-3">
             <div className="flex items-center gap-3 text-sm">
-              <svg className="w-5 h-5 text-green-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg className="w-5 h-5 text-astro-success flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               <span className="text-astro-text font-medium">Scan Complete</span>
@@ -217,10 +287,10 @@ export function Library(): React.ReactElement {
                         <React.Fragment key={id}>
                           <tr
                             className={`border-b border-astro-border/50 last:border-0 ${hasSubfolders ? 'cursor-pointer hover:bg-astro-surface/50' : ''}`}
-                            onClick={() => hasSubfolders && toggleExpand(id)}
+                            {...(hasSubfolders ? pressable(() => toggleExpand(id), { row: true, expanded: isExpanded }) : {})}
                           >
                             <td className="px-2 py-1.5 text-astro-muted">
-                              {hasSubfolders && <span className="text-[10px]">{isExpanded ? '▼' : '▶'}</span>}
+                              {hasSubfolders && <span className="text-[10px]" aria-hidden="true">{isExpanded ? '▼' : '▶'}</span>}
                             </td>
                             <td className="px-3 py-1.5 text-astro-text font-medium">{t.targetName}</td>
                             <td className="px-3 py-1.5 text-right text-astro-muted">{t.rawFiles || '-'}</td>
@@ -253,11 +323,11 @@ export function Library(): React.ReactElement {
   )
 }
 
-function PhaseRow({ phase }: { phase: HomeScanPhaseProgress }): React.ReactElement {
+function PhaseRow({ phase, files = null, now }: { phase: HomeScanPhaseProgress; files?: ScanFileCounts | null; now?: number }): React.ReactElement {
   const label = PHASE_LABELS[phase.name] ?? { title: phase.name, description: '' }
   const isActive = phase.status === 'discovering' || phase.status === 'scanning_fits'
-  const statusText = phase.status === 'discovering' ? 'Searching for target folders...'
-    : phase.status === 'scanning_fits' ? 'Reading FITS metadata (this may take a moment)...'
+  const statusText = phase.status === 'discovering' ? discoveryText(phase)
+    : phase.status === 'scanning_fits' ? fileCountsText(files, now)
     : phase.status === 'complete' && phase.foldersFound > 0 ? `Done — ${phase.foldersFound} target${phase.foldersFound !== 1 ? 's' : ''} found`
     : phase.status === 'complete' ? 'Done — no targets found'
     : 'Waiting...'
@@ -265,7 +335,7 @@ function PhaseRow({ phase }: { phase: HomeScanPhaseProgress }): React.ReactEleme
     <div className="flex items-center gap-3 text-xs">
       <div className="w-5 flex justify-center">
         {phase.status === 'complete' ? (
-          <svg className="w-4 h-4 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+          <svg className="w-4 h-4 text-astro-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
           </svg>
         ) : isActive ? (
@@ -281,9 +351,10 @@ function PhaseRow({ phase }: { phase: HomeScanPhaseProgress }): React.ReactEleme
           </span>
           <span className="text-astro-muted">{label.description}</span>
         </div>
-        <p className={`text-[11px] mt-0.5 ${isActive ? 'text-astro-accent' : 'text-astro-muted'}`}>
+        <p className={`text-[11px] mt-0.5 tabular-nums ${isActive ? 'text-astro-accent' : 'text-astro-muted'}`}>
           {statusText}
         </p>
+        {phase.folder && <p className="text-[11px] text-astro-muted truncate" title={phase.folder}>{phase.folder}</p>}
       </div>
     </div>
   )
@@ -297,7 +368,7 @@ function ExpandedSubfolders({ label, subfolders, totalFiles }: {
   if (totalFiles === 0) return null
   return (
     <div className="mb-2 last:mb-0">
-      <p className="text-[11px] text-astro-muted font-medium uppercase tracking-wide mb-0.5">
+      <p className="text-[11px] text-astro-muted font-medium mb-0.5 font-condensed">
         {label} ({totalFiles} files)
       </p>
       <div className="space-y-0.5 pl-2">

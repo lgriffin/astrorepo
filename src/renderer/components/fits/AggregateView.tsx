@@ -14,7 +14,7 @@ function BreakdownCard({ title, data }: { title: string; data: Record<string, nu
 
   return (
     <div className="bg-astro-bg border border-astro-border rounded-lg p-3">
-      <h3 className="text-xs text-astro-muted uppercase tracking-wider mb-2">{title}</h3>
+      <h3 className="text-xs text-astro-muted mb-2 font-condensed">{title}</h3>
       <div className="space-y-1.5">
         {entries.map(([name, count]) => (
           <div key={name} className="flex justify-between text-sm">
@@ -34,9 +34,9 @@ export function AggregateView({ aggregates, linkingStatus }: AggregateViewProps)
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatCard label="Total Files" value={a.totalFiles} accent compact />
-        <StatCard label="Total Size" value={formatSize(a.totalSizeBytes)} compact />
-        <StatCard label="Total Exposure" value={formatExposure(a.totalExposureSec)} compact />
-        <StatCard label="Avg Exposure" value={a.avgExposureSec ? formatExposure(a.avgExposureSec) : '-'} compact />
+        <StatCard label="Total size" value={formatSize(a.totalSizeBytes)} compact />
+        <StatCard label="Total exposure" value={formatExposure(a.totalExposureSec)} compact />
+        <StatCard label="Avg exposure" value={a.avgExposureSec ? formatExposure(a.avgExposureSec) : '-'} compact />
         <StatCard label="Targets" value={a.uniqueObjects.length} compact />
         <StatCard label="Filters" value={a.uniqueFilters.length} compact />
         <StatCard label="Stacked" value={a.stackedCount} compact />
@@ -45,7 +45,7 @@ export function AggregateView({ aggregates, linkingStatus }: AggregateViewProps)
 
       {linkingStatus && (
         <div className="flex gap-4 text-sm">
-          <span className="text-green-400">Linked: {linkingStatus.linked}</span>
+          <span className="text-astro-success">Linked: {linkingStatus.linked}</span>
           <span className="text-astro-muted">Unlinked: {linkingStatus.unlinked}</span>
           {Object.keys(linkingStatus.byTarget).length > 0 && (
             <span className="text-astro-muted">
@@ -65,17 +65,17 @@ export function AggregateView({ aggregates, linkingStatus }: AggregateViewProps)
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-        <BreakdownCard title="Files by Folder (Target)" data={a.filesByFolder} />
-        <BreakdownCard title="Files by Session" data={a.filesBySessionFolder} />
-        <BreakdownCard title="Files by Object" data={a.filesByObject} />
-        <BreakdownCard title="Files by Filter" data={a.filesByFilter} />
-        <BreakdownCard title="Files by Type" data={a.filesByImageType} />
-        <BreakdownCard title="Exposure by Filter" data={Object.fromEntries(
+        <BreakdownCard title="Files by folder (target)" data={a.filesByFolder} />
+        <BreakdownCard title="Files by session" data={a.filesBySessionFolder} />
+        <BreakdownCard title="Files by object" data={a.filesByObject} />
+        <BreakdownCard title="Files by filter" data={a.filesByFilter} />
+        <BreakdownCard title="Files by type" data={a.filesByImageType} />
+        <BreakdownCard title="Exposure by filter" data={Object.fromEntries(
           Object.entries(a.exposureByFilter).map(([k, v]) => [k, Math.round(v)])
         )} />
         {Object.keys(a.nightsPerObject).length > 0 && (
           <div className="bg-astro-bg border border-astro-border rounded-lg p-3">
-            <h3 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Sessions per Target</h3>
+            <h3 className="text-xs text-astro-muted mb-2 font-condensed">Session folders per target</h3>
             <div className="space-y-2">
               {Object.entries(a.nightsPerObject)
                 .sort(([, a], [, b]) => b.length - a.length)
@@ -97,7 +97,7 @@ export function AggregateView({ aggregates, linkingStatus }: AggregateViewProps)
         )}
         {(a.uniqueTelescopes.length > 0 || a.uniqueInstruments.length > 0) && (
           <div className="bg-astro-bg border border-astro-border rounded-lg p-3">
-            <h3 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Equipment</h3>
+            <h3 className="text-xs text-astro-muted mb-2 font-condensed">Equipment</h3>
             <div className="space-y-1.5 text-sm">
               {a.uniqueTelescopes.map((t) => (
                 <div key={t} className="text-astro-text">{t}</div>

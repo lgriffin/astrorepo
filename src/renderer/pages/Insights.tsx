@@ -1,11 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { PageContainer } from '../components/common/PageContainer'
+import { ObservatoryTotals } from '../components/insights/ObservatoryTotals'
+import { Card, EmptyState, LinkButton } from '../components/common/Card'
 import { StatCard } from '../components/common/StatCard'
 import { invoke } from '../hooks/useIPC'
 import { formatExposure } from '../utils/format'
 import type { InsightsSummary, MonthlyActivity, BestNight, QualityTrendPoint, FilterUsage, TargetProgress } from '@shared/types'
+import { tokenColor } from '../theme'
+import { CATEGORY_TOKENS } from '@shared/themes'
+import { Loading } from '../components/ui'
 
-function BarChart({ data, labelKey, valueKey, color = '#6366f1' }: {
+function BarChart({ data, labelKey, valueKey, color = tokenColor('accent') }: {
   data: Array<Record<string, unknown>>
   labelKey: string
   valueKey: string
@@ -33,7 +38,7 @@ function BarChart({ data, labelKey, valueKey, color = '#6366f1' }: {
   )
 }
 
-function LineChart({ data, xKey, yKey, color = '#22c55e' }: {
+function LineChart({ data, xKey, yKey, color = tokenColor('success') }: {
   data: Array<Record<string, unknown>>
   xKey: string
   yKey: string
@@ -72,7 +77,7 @@ function LineChart({ data, xKey, yKey, color = '#22c55e' }: {
 
 function FilterPieChart({ data }: { data: FilterUsage[] }): React.ReactElement {
   const total = data.reduce((sum, d) => sum + d.totalExposureSec, 0) || 1
-  const colors = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16']
+  const colors = CATEGORY_TOKENS.map(t => tokenColor(t))
 
   const arcs = data.reduce<Array<{ startAngle: number; endAngle: number; color: string }>>((acc, d, i) => {
     const prev = acc.length > 0 ? acc[acc.length - 1].endAngle : 0
@@ -124,9 +129,11 @@ export function Insights(): React.ReactElement {
   const [filterUsage, setFilterUsage] = useState<FilterUsage[]>([])
   const [targetProgress, setTargetProgress] = useState<TargetProgress[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   const loadData = useCallback(async () => {
     setLoading(true)
+    setFailed(false)
     try {
       const [s, m, bn, qt, fu, tp] = await Promise.all([
         invoke<InsightsSummary>('insights:summary'),
@@ -143,7 +150,7 @@ export function Insights(): React.ReactElement {
       setFilterUsage(fu)
       setTargetProgress(tp)
     } catch {
-      // handle silently
+      setFailed(true)
     }
     setLoading(false)
   }, [])
@@ -152,42 +159,56 @@ export function Insights(): React.ReactElement {
     loadData()
   }, [loadData])
 
+  // The totals load on their own, so they show even when the trends below cannot be read.
   if (loading || !summary) {
     return (
-      <PageContainer title="Data Insights" subtitle="Analyzing your imaging data...">
-        <p className="text-astro-muted text-sm">Loading insights...</p>
+      <PageContainer>
+        <div className="space-y-6">
+          <ObservatoryTotals />
+          {loading ? (
+            <Loading label="Loading the trends" />
+          ) : (
+            <Card title="Trends">
+              <EmptyState action={<LinkButton onClick={() => void loadData()}>Try again</LinkButton>}>
+                {failed ? 'Could not read the seeing, filter and activity trends.' : 'No trends yet.'}
+              </EmptyState>
+            </Card>
+          )}
+        </div>
       </PageContainer>
     )
   }
 
   return (
-    <PageContainer title="Data Insights" subtitle="Patterns, trends, and analysis across your imaging data">
+    <PageContainer>
       <div className="space-y-6">
+        <ObservatoryTotals />
+
         {/* Summary Cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <StatCard label="Total Imaging Hours" value={summary.totalImagingHours.toFixed(1)} accent />
-          <StatCard label="Light Frames" value={summary.totalFiles.toLocaleString()} />
-          <StatCard label="Targets Imaged" value={summary.totalTargets} />
-          <StatCard label="Sessions" value={summary.totalSessions} />
+          <StatCard label="Total imaging hours" value={summary.totalImagingHours.toFixed(1)} amount={summary.totalImagingHours} accent />
+          <StatCard label="Light frames" value={summary.totalFiles.toLocaleString()} />
+          <StatCard label="Targets imaged" value={summary.totalTargets} />
+          <StatCard label="Nights" value={summary.totalNights} />
         </div>
 
         {summary.mostImagedTarget && (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-            <StatCard label="Most Imaged Target" value={summary.mostImagedTarget} compact />
-            {summary.mostUsedFilter && <StatCard label="Most Used Filter" value={summary.mostUsedFilter} compact />}
-            {summary.bestNightDate && <StatCard label="Best Night" value={summary.bestNightDate} compact />}
+            <StatCard label="Most imaged target" value={summary.mostImagedTarget} compact />
+            {summary.mostUsedFilter && <StatCard label="Most used filter" value={summary.mostUsedFilter} compact />}
+            {summary.bestNightDate && <StatCard label="Best night" value={summary.bestNightDate} compact />}
           </div>
         )}
 
         {/* Monthly Activity */}
         {monthly.length > 0 && (
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-            <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">Monthly Imaging Activity</h2>
+            <h2 className="text-base font-semibold text-astro-text mb-4">Monthly imaging activity</h2>
             <BarChart
               data={monthly as unknown as Array<Record<string, unknown>>}
               labelKey="month"
               valueKey="totalExposureSec"
-              color="#6366f1"
+              color={tokenColor('accent')}
             />
             <div className="flex gap-4 mt-2 text-xs text-astro-muted">
               <span>Bars show total exposure time per month</span>
@@ -199,7 +220,7 @@ export function Insights(): React.ReactElement {
           {/* Filter Usage */}
           {filterUsage.length > 0 && (
             <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-              <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">Filter Usage</h2>
+              <h2 className="text-base font-semibold text-astro-text mb-4">Filter usage</h2>
               <FilterPieChart data={filterUsage} />
             </div>
           )}
@@ -207,12 +228,12 @@ export function Insights(): React.ReactElement {
           {/* Quality Trends */}
           {qualityTrends.length > 1 && (
             <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-              <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">Quality Trends (FWHM)</h2>
+              <h2 className="text-base font-semibold text-astro-text mb-4">Quality trends (FWHM)</h2>
               <LineChart
                 data={qualityTrends as unknown as Array<Record<string, unknown>>}
                 xKey="month"
                 yKey="medianFwhm"
-                color="#22c55e"
+                color={tokenColor('success')}
               />
             </div>
           )}
@@ -221,7 +242,7 @@ export function Insights(): React.ReactElement {
         {/* Best Nights */}
         {bestNights.length > 0 && (
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-            <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">Best Imaging Nights</h2>
+            <h2 className="text-base font-semibold text-astro-text mb-4">Best imaging nights</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -260,7 +281,7 @@ export function Insights(): React.ReactElement {
         {/* Target Progress */}
         {targetProgress.length > 0 && (
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-            <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">Target Progress</h2>
+            <h2 className="text-base font-semibold text-astro-text mb-4">Target progress</h2>
             <div className="space-y-3">
               {targetProgress.map(t => {
                 const maxExp = Math.max(...targetProgress.map(tp => tp.totalExposureSec), 1)

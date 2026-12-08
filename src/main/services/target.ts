@@ -10,6 +10,8 @@ interface SearchResult {
 }
 
 interface SearchOptions {
+  /** 'mine' keeps to the targets the user has worked on (LF-020); 'all' is the whole catalogue. */
+  scope?: 'mine' | 'all'
   objectType?: string
   workflowStage?: string
   sortBy?: string
@@ -30,9 +32,21 @@ function buildOrderClause(sortBy?: string, sortDir?: string): string {
   return `${col} ${dir}`
 }
 
+/**
+ * A target is the user's own once anything of theirs points at it: added by hand, moved past "not
+ * observed", given a folder, found in the library or the FITS index, logged on a night, or put in a
+ * collection they made (a catalogue's own collection does not count).
+ */
+export const MINE = `(t.is_custom = 1 OR t.workflow_stage != 'not_observed' OR t.folder_path IS NOT NULL
+  OR EXISTS (SELECT 1 FROM fits_files f WHERE f.target_id = t.id)
+  OR EXISTS (SELECT 1 FROM target_home_folders h WHERE h.target_id = t.id)
+  OR EXISTS (SELECT 1 FROM session_targets st WHERE st.target_id = t.id)
+  OR EXISTS (SELECT 1 FROM collection_memberships cm JOIN collections c ON c.id = cm.collection_id WHERE cm.target_id = t.id AND c.is_auto = 0))`
+
 function buildFilterClauses(opts: SearchOptions): { where: string; params: unknown[] } {
   const clauses: string[] = []
   const params: unknown[] = []
+  if (opts.scope === 'mine') clauses.push(MINE)
   if (opts.objectType) {
     clauses.push('t.object_type = ?')
     params.push(opts.objectType)
@@ -300,6 +314,11 @@ export function mergeTargets(keepId: string, mergeId: string): Target | null {
     sqlite.prepare('DELETE FROM target_relationships WHERE source_target_id = related_target_id').run()
     sqlite.prepare('DELETE FROM target_relationships WHERE source_target_id = ? OR related_target_id = ?').run(mergeId, mergeId)
 
+    // Experiments and jobs follow the kept target; merged experiments are numbered after its own.
+    const { top } = sqlite.prepare('SELECT COALESCE(MAX(number), 0) AS top FROM experiments WHERE target_id = ?').get(keepId) as { top: number }
+    sqlite.prepare('UPDATE experiments SET target_id = ?, number = number + ? WHERE target_id = ?').run(keepId, top, mergeId)
+    sqlite.prepare('UPDATE jobs SET target_id = ? WHERE target_id = ?').run(keepId, mergeId)
+
     sqlite.prepare('DELETE FROM targets WHERE id = ?').run(mergeId)
   })
 
@@ -407,10 +426,12 @@ export function getTargetThumbnail(targetId: string): { data: string | null; mim
   const sqlite = getSqlite()
   const row = sqlite.prepare('SELECT thumbnail_path FROM targets WHERE id = ?').get(targetId) as { thumbnail_path: string | null } | undefined
   if (!row?.thumbnail_path) return { data: null }
+  const ext = pathMod.extname(row.thumbnail_path).toLowerCase()
+  // No browser, Electron's included, draws a TIFF, so a TIFF is no picture for a card (DEV-018).
+  if (ext === '.tif' || ext === '.tiff') return { data: null }
   try {
     const buf = fs.readFileSync(row.thumbnail_path)
-    const ext = pathMod.extname(row.thumbnail_path).toLowerCase()
-    const mime = ext === '.png' ? 'image/png' : ext === '.tif' || ext === '.tiff' ? 'image/tiff' : 'image/jpeg'
+    const mime = ext === '.png' ? 'image/png' : 'image/jpeg'
     return { data: buf.toString('base64'), mime }
   } catch {
     return { data: null }

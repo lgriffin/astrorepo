@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { invoke } from '../../hooks/useIPC'
 import { formatExposure } from '../../utils/format'
 import type { AutoSessionPreview, GeneratedSessionResult } from '@shared/types'
+import { Loading, Button } from '../ui'
 
 interface SessionGeneratorProps {
   scanId: string
@@ -81,7 +82,7 @@ export function SessionGenerator({ scanId, onComplete }: SessionGeneratorProps):
   if (loading) {
     return (
       <div className="bg-astro-surface border border-astro-border rounded-lg p-6">
-        <p className="text-astro-muted text-sm">Loading session previews...</p>
+        <Loading label="Loading the night previews" />
       </div>
     )
   }
@@ -89,10 +90,10 @@ export function SessionGenerator({ scanId, onComplete }: SessionGeneratorProps):
   if (result) {
     return (
       <div className="bg-astro-surface border border-astro-border rounded-lg p-6">
-        <h3 className="text-lg font-semibold text-astro-text mb-4">Session Generation Complete</h3>
+        <h3 className="text-lg font-semibold text-astro-text mb-4">Session generation complete</h3>
         <div className="space-y-2 mb-4">
           <p className="text-sm text-astro-text">
-            <span className="font-medium text-green-400">{result.created}</span> session{result.created !== 1 ? 's' : ''} created
+            <span className="font-medium text-astro-success">{result.created}</span> session{result.created !== 1 ? 's' : ''} created
           </p>
           {result.skipped > 0 && (
             <p className="text-sm text-astro-muted">
@@ -102,7 +103,7 @@ export function SessionGenerator({ scanId, onComplete }: SessionGeneratorProps):
         </div>
         {result.sessions.length > 0 && (
           <div className="mb-4">
-            <h4 className="text-sm font-medium text-astro-muted mb-2">Created Sessions</h4>
+            <h4 className="text-sm font-medium text-astro-muted mb-2">Created sessions</h4>
             <ul className="space-y-1">
               {result.sessions.map((s) => (
                 <li key={s.id} className="text-sm text-astro-text">
@@ -112,12 +113,12 @@ export function SessionGenerator({ scanId, onComplete }: SessionGeneratorProps):
             </ul>
           </div>
         )}
-        <button
+        <Button
+          variant="primary"
           onClick={onComplete}
-          className="px-4 py-2 bg-astro-accent text-white text-sm rounded hover:bg-astro-accent/80 transition-colors"
         >
           Done
-        </button>
+        </Button>
       </div>
     )
   }
@@ -128,15 +129,15 @@ export function SessionGenerator({ scanId, onComplete }: SessionGeneratorProps):
   return (
     <div className="bg-astro-surface border border-astro-border rounded-lg p-6">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold text-astro-text">Generate Sessions from FITS</h3>
+        <h3 className="text-lg font-semibold text-astro-text">Generate sessions from FITS</h3>
         <div className="flex gap-2">
-          <button
+          <Button
+            variant="primary"
             onClick={handleGenerate}
             disabled={!hasSelection || generating}
-            className="px-4 py-2 bg-astro-accent text-white text-sm rounded hover:bg-astro-accent/80 transition-colors disabled:opacity-50"
           >
-            {generating ? 'Generating...' : `Generate ${selected.size > 0 ? `(${selected.size})` : 'All'}`}
-          </button>
+            {generating ? 'Generating…' : `Generate ${selected.size > 0 ? `(${selected.size})` : 'All'}`}
+          </Button>
         </div>
       </div>
 
@@ -203,7 +204,7 @@ export function SessionGenerator({ scanId, onComplete }: SessionGeneratorProps):
                       {isExisting ? (
                         <span className="px-2 py-0.5 bg-astro-bg rounded text-xs text-astro-muted">Exists</span>
                       ) : (
-                        <span className="px-2 py-0.5 bg-green-900/30 text-green-400 rounded text-xs">Pending</span>
+                        <span className="px-2 py-0.5 bg-astro-success/10 text-astro-success rounded text-xs">Pending</span>
                       )}
                     </td>
                   </tr>

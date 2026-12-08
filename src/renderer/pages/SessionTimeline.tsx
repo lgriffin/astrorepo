@@ -1,8 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { PageContainer } from '../components/common/PageContainer'
 import { invoke } from '../hooks/useIPC'
 import { formatExposure } from '../utils/format'
 import type { CalendarDay, CalendarMonth, YearSummaryMonth } from '@shared/types'
+import { tokenColor } from '../theme'
+import { Loading } from '../components/ui'
+import { pressable } from '../components/ui/pressable'
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
@@ -38,7 +42,7 @@ function MiniMonthGrid({ year, monthNum, dayMap, maxExposure, onClick, isSelecte
 
   return (
     <div
-      onClick={onClick}
+      {...pressable(onClick, { pressed: isSelected, label: `${MONTH_NAMES[monthNum - 1]} ${year}` })}
       className={`bg-astro-surface border rounded-lg p-2 cursor-pointer transition-colors ${
         isSelected ? 'border-astro-accent' : 'border-astro-border hover:border-astro-border/80'
       }`}
@@ -60,8 +64,8 @@ function MiniMonthGrid({ year, monthNum, dayMap, maxExposure, onClick, isSelecte
               className="w-[10px] h-[10px] rounded-[1px]"
               style={{
                 backgroundColor: intensity > 0
-                  ? `rgba(99, 102, 241, ${0.15 + intensity * 0.75})`
-                  : 'rgba(55, 65, 81, 0.3)'
+                  ? tokenColor('accent', 0.15 + intensity * 0.75)
+                  : tokenColor('border', 0.6)
               }}
               title={data ? `${c.key}: ${formatExposure(data.totalExposureSec)}, ${data.fileCount} frames` : c.key}
             />
@@ -127,14 +131,17 @@ function FullMonthCalendar({ year, monthNum, dayMap, maxExposure, onSelectDay, s
             return (
               <div
                 key={ci}
-                onClick={() => onSelectDay(data ?? null)}
+                {...pressable(() => onSelectDay(data ?? null), {
+                  pressed: isSelected,
+                  label: `${cell.dateStr}${data ? `, ${data.fileCount} files` : ', nothing taken'}`
+                })}
                 className={`h-10 rounded flex flex-col items-center justify-center cursor-pointer transition-colors ${
                   isSelected ? 'ring-1 ring-astro-accent' : ''
                 }`}
                 style={{
                   backgroundColor: intensity > 0
-                    ? `rgba(99, 102, 241, ${0.1 + intensity * 0.5})`
-                    : 'rgba(55, 65, 81, 0.15)'
+                    ? tokenColor('accent', 0.1 + intensity * 0.5)
+                    : tokenColor('border', 0.3)
                 }}
               >
                 <span className="text-[11px] text-astro-text">{cell.day}</span>
@@ -151,6 +158,7 @@ function FullMonthCalendar({ year, monthNum, dayMap, maxExposure, onSelectDay, s
 }
 
 export function SessionTimeline(): React.ReactElement {
+  const navigate = useNavigate()
   const [year, setYear] = useState(() => new Date().getFullYear())
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null)
   const [selectedDay, setSelectedDay] = useState<CalendarDay | null>(null)
@@ -188,10 +196,12 @@ export function SessionTimeline(): React.ReactElement {
 
   return (
     <PageContainer
-      title="Session Timeline"
       subtitle={`${totalDays} active nights in ${year} — ${formatExposure(totalExposure)} total`}
       actions={
         <div className="flex items-center gap-2">
+          <button onClick={() => navigate('/sessions/new')} className="px-3 py-1.5 bg-astro-accent text-astro-on-accent text-sm rounded hover:bg-astro-accent/80">
+            Log a night
+          </button>
           <button
             onClick={() => { setYear(y => y - 1); setSelectedMonth(null); setSelectedDay(null) }}
             className="px-3 py-1.5 bg-astro-surface border border-astro-border rounded text-sm text-astro-muted hover:text-astro-text"
@@ -209,12 +219,12 @@ export function SessionTimeline(): React.ReactElement {
       }
     >
       {loading ? (
-        <p className="text-astro-muted text-sm">Loading timeline...</p>
+        <Loading label="Loading the timeline" rows={4} />
       ) : (
         <div className="space-y-6">
           {/* Year at a glance */}
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-            <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-3">Year at a Glance</h2>
+            <h2 className="text-base font-semibold text-astro-text mb-3">Year at a glance</h2>
             <div className="grid grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2">
               {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
                 <MiniMonthGrid
@@ -234,7 +244,7 @@ export function SessionTimeline(): React.ReactElement {
                 <div
                   key={i}
                   className="w-[10px] h-[10px] rounded-[1px]"
-                  style={{ backgroundColor: v === 0 ? 'rgba(55, 65, 81, 0.3)' : `rgba(99, 102, 241, ${0.15 + v * 0.75})` }}
+                  style={{ backgroundColor: v === 0 ? tokenColor('border', 0.6) : tokenColor('accent', 0.15 + v * 0.75) }}
                 />
               ))}
               <span>More</span>
@@ -256,8 +266,8 @@ export function SessionTimeline(): React.ReactElement {
               </div>
 
               <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-                <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-3">
-                  {selectedDay ? selectedDay.date : 'Select a Night'}
+                <h2 className="text-base font-semibold text-astro-text mb-3">
+                  {selectedDay ? selectedDay.date : 'Select a night'}
                 </h2>
                 {selectedDay ? (
                   <div className="space-y-3 text-sm">
@@ -300,7 +310,7 @@ export function SessionTimeline(): React.ReactElement {
           {/* Monthly summary table */}
           {yearSummary.length > 0 && (
             <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-              <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-3">Monthly Summary</h2>
+              <h2 className="text-base font-semibold text-astro-text mb-3">Monthly summary</h2>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-astro-border text-left">

@@ -24,22 +24,27 @@ export function TargetSummaries({ scanId }: TargetSummariesProps): React.ReactEl
   return (
     <div className="bg-astro-surface border border-astro-border rounded-lg overflow-hidden">
       <div className="px-4 py-3 border-b border-astro-border">
-        <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider">Targets ({targets.length})</h2>
+        <h2 className="text-base font-semibold text-astro-text">Targets ({targets.length})</h2>
       </div>
       <div className="divide-y divide-astro-border">
         {targets.map((t) => (
           <div key={t.folderName}>
-            <div
-              onClick={() => setExpandedTarget(expandedTarget === t.folderName ? null : t.folderName)}
-              className="px-4 py-3 cursor-pointer hover:bg-astro-bg/50 transition-colors"
-            >
+            {/* The toggle and the target's link sit side by side: a link inside a toggle cannot be reached by keyboard (U4). */}
+            <div className="px-4 py-3 hover:bg-astro-bg/50 transition-colors">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <span className="text-astro-muted text-xs">{expandedTarget === t.folderName ? '▾' : '▸'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedTarget(expandedTarget === t.folderName ? null : t.folderName)}
+                    aria-expanded={expandedTarget === t.folderName}
+                    aria-label={`Details of ${t.targetName ?? t.folderName}`}
+                    className="text-astro-muted text-xs rounded px-1"
+                  >
+                    <span aria-hidden="true">{expandedTarget === t.folderName ? '▾' : '▸'}</span>
+                  </button>
                   {t.targetId ? (
                     <Link
                       to={`/targets/${t.targetId}`}
-                      onClick={(e) => e.stopPropagation()}
                       className="text-sm font-medium text-astro-accent hover:underline"
                     >
                       {t.targetName ?? t.folderName}
@@ -80,7 +85,7 @@ export function TargetSummaries({ scanId }: TargetSummariesProps): React.ReactEl
 
                 {t.sessions.length > 0 && (
                   <div className="mb-3">
-                    <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-1.5">Sessions / Nights</h4>
+                    <h4 className="text-xs text-astro-muted mb-1.5 font-condensed">Session folders</h4>
                     <div className="space-y-1">
                       {t.sessions.map((s) => (
                         <div key={s} className="flex justify-between text-sm">
@@ -94,7 +99,7 @@ export function TargetSummaries({ scanId }: TargetSummariesProps): React.ReactEl
 
                 {Object.keys(t.exposureByFilter).length > 0 && (
                   <div className="mb-3">
-                    <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-1.5">Exposure by Filter</h4>
+                    <h4 className="text-xs text-astro-muted mb-1.5 font-condensed">Exposure by filter</h4>
                     <div className="space-y-1">
                       {Object.entries(t.exposureByFilter)
                         .sort(([, a], [, b]) => b - a)

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { invoke } from '../../hooks/useIPC'
 import { useToast } from '../../contexts/ToastContext'
 import type { WorkflowStage } from '@shared/types'
+import { Loading } from '../ui'
 
 interface WorkflowStepperProps {
   targetId: string
@@ -33,7 +34,7 @@ export function WorkflowStepper({ targetId, currentStage, onStageChanged }: Work
     }
   }
 
-  if (stages.length === 0) return <div className="text-sm text-astro-muted">Loading stages...</div>
+  if (stages.length === 0) return <Loading label="Loading the stages" rows={1} />
 
   return (
     <div className="space-y-3">
@@ -53,9 +54,9 @@ export function WorkflowStepper({ targetId, currentStage, onStageChanged }: Work
               >
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-all ${
                   isCurrent
-                    ? 'bg-astro-accent border-astro-accent text-white shadow-lg shadow-astro-accent/30'
+                    ? 'bg-astro-accent border-astro-accent text-astro-on-accent shadow-lg shadow-astro-accent/30'
                     : isComplete
-                      ? 'bg-astro-success border-astro-success text-white'
+                      ? 'bg-astro-success border-astro-success text-astro-on-accent'
                       : 'bg-astro-bg border-astro-border text-astro-muted group-hover:border-astro-accent/50'
                 }`}>
                   {isComplete ? (

@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 out/
 build/
@@ -8,7 +8,19 @@ build/
 Thumbs.db
 *.tmp
 *.swp
-.vscode/
+.vscode/*
+# Shared editor set-up (spec 045, D5): settings, recommended extensions, debug launches.
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
 .idea/
 coverage/
 *.tsbuildinfo
+
+# Mutation testing (Stryker)
+reports/
+.demo/
+.stryker-tmp/
+
+# Impeccable machine-local choices
+.impeccable/config.local.json

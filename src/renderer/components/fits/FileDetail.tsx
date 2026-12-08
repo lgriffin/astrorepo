@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react'
 import { invoke } from '../../hooks/useIPC'
 import { formatSize } from '../../utils/format'
+import { Inspector } from './Inspector'
 import type { FitsFileDetail as FitsFileDetailType, FitsHeaderRow, QualityMetrics } from '@shared/types'
+import { Loading, Button } from '../ui'
+import { useLearning } from '../../contexts/LearningContext'
+import { KeywordMeaning, YourSetup, useHeaderLearning } from './HeaderLearning'
 
 interface FileDetailProps {
   fileId: string
@@ -12,7 +16,7 @@ function Field({ label, value }: { label: string; value: string | number | null 
   if (value == null) return null
   return (
     <div>
-      <dt className="text-xs text-astro-muted uppercase">{label}</dt>
+      <dt className="text-xs text-astro-muted font-condensed">{label}</dt>
       <dd className="text-sm text-astro-text mt-0.5">{value}</dd>
     </div>
   )
@@ -28,10 +32,16 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
   const [quality, setQuality] = useState<QualityMetrics | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [computingStats, setComputingStats] = useState(false)
+  const { level } = useLearning()
+  const { learning, meaning } = useHeaderLearning(headers)
+  const explaining = level !== 'off' && learning !== null
 
   useEffect(() => {
+    // The last file's headers go at once, so its setup is never shown against this one.
+    setHeaders([])
     invoke<FitsFileDetailType>('fits:get-file', { id: fileId }).then(setFile)
-    invoke<{ headers: FitsHeaderRow[] }>('fits:get-headers', { file_id: fileId }).then(r => setHeaders(r.headers))
+    let current = true
+    invoke<{ headers: FitsHeaderRow[] }>('fits:get-headers', { file_id: fileId }).then(r => { if (current) setHeaders(r.headers) })
     setThumbnailLoading(true)
     setThumbnail(null)
     invoke<{ width: number; height: number; dataBase64: string } | null>('fits:get-thumbnail', { file_id: fileId })
@@ -39,6 +49,9 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
       .catch(() => setThumbnail(null))
       .finally(() => setThumbnailLoading(false))
     invoke<{ metrics: QualityMetrics | null }>('quality:get-metrics', { file_id: fileId }).then(r => setQuality(r.metrics))
+    return () => {
+      current = false
+    }
   }, [fileId])
 
   async function handleAnalyze(): Promise<void> {
@@ -51,7 +64,7 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
     }
   }
 
-  if (!file) return <div className="text-astro-muted p-4">Loading...</div>
+  if (!file) return <Loading label="Loading the file" className="p-4" rows={5} />
 
   const filteredHeaders = headerSearch
     ? headers.filter(h => h.keyword.toLowerCase().includes(headerSearch.toLowerCase()) || (h.value ?? '').toLowerCase().includes(headerSearch.toLowerCase()))
@@ -88,6 +101,11 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
           </div>
         )}
 
+        <div>
+          <h4 className="text-xs text-astro-muted mb-2 font-condensed">Inspector</h4>
+          <Inspector fileId={fileId} />
+        </div>
+
         <div className="flex gap-3 text-sm text-astro-muted">
           <span>{formatSize(file.fileSizeBytes)}</span>
           {file.fileModifiedAt && <span>Modified: {new Date(file.fileModifiedAt).toLocaleDateString()}</span>}
@@ -97,14 +115,14 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
         </div>
 
         <div>
-          <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Identity</h4>
+          <h4 className="text-xs text-astro-muted mb-2 font-condensed">Identity</h4>
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Field label="Object" value={file.objectName} />
             <div>
-              <dt className="text-xs text-astro-muted uppercase">Linked Target</dt>
+              <dt className="text-xs text-astro-muted font-condensed">Linked Target</dt>
               <dd className="text-sm mt-0.5">
                 {file.targetId
-                  ? <span className="text-green-400">{file.targetId}</span>
+                  ? <span className="text-astro-success">{file.targetId}</span>
                   : <span className="text-astro-muted">Not linked</span>
                 }
               </dd>
@@ -116,29 +134,29 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
         </div>
 
         <div>
-          <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Exposure</h4>
+          <h4 className="text-xs text-astro-muted mb-2 font-condensed">Exposure</h4>
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Field label="Exposure" value={file.exposureSec != null ? `${file.exposureSec}s` : null} />
             <Field label="Date-Obs" value={file.dateObs} />
             <Field label="Filter" value={file.filter} />
             <Field label="Gain" value={file.gain} />
             <Field label="Offset" value={file.offsetVal} />
-            <Field label="Image Type" value={file.imageType} />
+            <Field label="Image type" value={file.imageType} />
           </dl>
         </div>
 
         <div>
-          <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Camera</h4>
+          <h4 className="text-xs text-astro-muted mb-2 font-condensed">Camera</h4>
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Field label="CCD Temp" value={file.ccdTemp != null ? `${file.ccdTemp}°C` : null} />
-            <Field label="Pixel Size X" value={file.xpixsz != null ? `${file.xpixsz}µm` : null} />
-            <Field label="Pixel Size Y" value={file.ypixsz != null ? `${file.ypixsz}µm` : null} />
+            <Field label="CCD temp" value={file.ccdTemp != null ? `${file.ccdTemp}°C` : null} />
+            <Field label="Pixel size X" value={file.xpixsz != null ? `${file.xpixsz}µm` : null} />
+            <Field label="Pixel size Y" value={file.ypixsz != null ? `${file.ypixsz}µm` : null} />
             <Field label="Binning" value={file.xbinning != null ? `${file.xbinning}x${file.ybinning ?? file.xbinning}` : null} />
           </dl>
         </div>
 
         <div>
-          <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Coordinates</h4>
+          <h4 className="text-xs text-astro-muted mb-2 font-condensed">Coordinates</h4>
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Field label="RA" value={file.ra} />
             <Field label="Dec" value={file.dec} />
@@ -147,7 +165,7 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
         </div>
 
         <div>
-          <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Image</h4>
+          <h4 className="text-xs text-astro-muted mb-2 font-condensed">Image</h4>
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Field label="BITPIX" value={file.bitpix} />
             <Field label="Dimensions" value={file.naxis1 != null ? `${file.naxis1} x ${file.naxis2}` : null} />
@@ -159,17 +177,17 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
 
         {file.isStacked && (
           <div>
-            <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Stacking</h4>
+            <h4 className="text-xs text-astro-muted mb-2 font-condensed">Stacking</h4>
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <Field label="NCOMBINE" value={file.ncombine} />
-              <Field label="Total Exposure" value={file.totalExposure != null ? `${file.totalExposure}s` : null} />
+              <Field label="Total exposure" value={file.totalExposure != null ? `${file.totalExposure}s` : null} />
               <Field label="CALSTAT" value={file.calstat} />
             </dl>
           </div>
         )}
 
         <div>
-          <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Image Statistics</h4>
+          <h4 className="text-xs text-astro-muted mb-2 font-condensed">Image statistics</h4>
           {file.pixelMin != null || file.pixelMax != null ? (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div className="bg-astro-bg border border-astro-border rounded p-2">
@@ -203,15 +221,15 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
                 }
               }}
               disabled={computingStats}
-              className="text-sm px-3 py-1.5 rounded bg-astro-accent text-white hover:bg-astro-accent/80 disabled:opacity-50 transition-colors"
+              className="text-sm px-3 py-1.5 rounded bg-astro-accent text-astro-on-accent hover:bg-astro-accent/80 disabled:opacity-50 transition-colors"
             >
-              {computingStats ? 'Computing...' : 'Compute Stats'}
+              {computingStats ? 'Computing...' : 'Compute stats'}
             </button>
           )}
         </div>
 
         <div>
-          <h4 className="text-xs text-astro-muted uppercase tracking-wider mb-2">Quality Metrics</h4>
+          <h4 className="text-xs text-astro-muted mb-2 font-condensed">Quality metrics</h4>
           {quality ? (
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               <div className="bg-astro-bg border border-astro-border rounded p-2">
@@ -237,30 +255,32 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
               <div className="bg-astro-bg border border-astro-border rounded p-2">
                 <p className="text-xs text-astro-muted">Flag</p>
                 <p className={`text-sm font-mono font-semibold ${
-                  quality.qualityFlag === 'good' ? 'text-green-400' :
-                  quality.qualityFlag === 'warning' ? 'text-amber-400' :
-                  quality.qualityFlag === 'reject' ? 'text-red-400' :
+                  quality.qualityFlag === 'good' ? 'text-astro-success' :
+                  quality.qualityFlag === 'warning' ? 'text-astro-warning' :
+                  quality.qualityFlag === 'reject' ? 'text-astro-danger' :
                   'text-astro-muted'
                 }`}>{quality.qualityFlag ?? 'N/A'}</p>
               </div>
             </div>
           ) : (
-            <button
+            <Button
+              variant="primary"
               onClick={handleAnalyze}
-              disabled={analyzing}
-              className="text-sm px-3 py-1.5 rounded bg-astro-accent text-white hover:bg-astro-accent/80 disabled:opacity-50 transition-colors"
+              busy={analyzing}
             >
-              {analyzing ? 'Analyzing...' : 'Analyze Quality'}
-            </button>
+              {analyzing ? 'Measuring…' : 'Measure quality'}
+            </Button>
           )}
         </div>
+
+        <YourSetup learning={learning} />
 
         <div>
           <button
             onClick={() => setShowHeaders(!showHeaders)}
             className="text-sm text-astro-accent hover:text-astro-accent/80 transition-colors"
           >
-            {showHeaders ? 'Hide' : 'Show'} Raw Headers ({headers.length})
+            {showHeaders ? 'Hide' : 'Show'} Raw headers ({headers.length})
           </button>
 
           {showHeaders && (
@@ -275,11 +295,12 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
               <div className="max-h-96 overflow-y-auto border border-astro-border rounded">
                 <table className="w-full text-xs font-mono">
                   <thead>
-                    <tr className="text-left text-astro-muted uppercase border-b border-astro-border sticky top-0 bg-astro-surface">
+                    <tr className="text-left text-astro-muted border-b border-astro-border sticky top-0 z-10 bg-astro-surface font-condensed">
                       <th className="px-2 py-1 w-8">#</th>
                       <th className="px-2 py-1 w-24">Keyword</th>
                       <th className="px-2 py-1">Value</th>
                       <th className="px-2 py-1">Comment</th>
+                      {explaining && <th className="px-2 py-1">What it means</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-astro-border/30">
@@ -289,6 +310,11 @@ export function FileDetail({ fileId, onClose }: FileDetailProps): React.ReactEle
                         <td className="px-2 py-0.5 text-astro-accent">{h.keyword}</td>
                         <td className="px-2 py-0.5 text-astro-text">{h.value ?? ''}</td>
                         <td className="px-2 py-0.5 text-astro-muted">{h.comment ?? ''}</td>
+                        {explaining && (
+                          <td className="px-2 py-0.5">
+                            <KeywordMeaning entry={meaning(h.keyword)} />
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>

@@ -1,8 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { PageContainer } from '../components/common/PageContainer'
+import { Card, EmptyState, LinkButton } from '../components/common/Card'
+import { useNavigate } from 'react-router-dom'
+import { settingsLink } from '@shared/navigation'
 import { StatCard } from '../components/common/StatCard'
 import { invoke } from '../hooks/useIPC'
-import type { AltitudePoint, BestTargetTonight, MoonInfo, TwilightTimes, MonthlyVisibility } from '@shared/types'
+import { SeasonsTable } from '../components/cockpit/SeasonsTable'
+import { MosaicPlanner } from '../components/sky/MosaicPlanner'
+import type { AltitudePoint, BestTargetTonight, ForwardPlanView, MoonInfo, TwilightTimes, MonthlyVisibility } from '@shared/types'
+import { tokenColor } from '../theme'
+import { Explain, Loading } from '../components/ui'
+import { pressable } from '../components/ui/pressable'
 
 function AltitudeChart({ data }: { data: AltitudePoint[] }): React.ReactElement {
   if (data.length < 2) return <p className="text-astro-muted text-sm">No altitude data available</p>
@@ -39,22 +47,22 @@ function AltitudeChart({ data }: { data: AltitudePoint[] }): React.ReactElement 
         const y = padT + chartH - ((a - minAlt) / range) * chartH
         return (
           <g key={a}>
-            <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="#374151" strokeWidth={0.5} />
+            <line x1={padL} y1={y} x2={w - padR} y2={y} stroke={tokenColor('border')} strokeWidth={0.5} />
             <text x={padL - 4} y={y + 3} textAnchor="end" className="text-[8px] fill-astro-muted">{a}°</text>
           </g>
         )
       })}
 
-      <rect x={padL} y={horizonY} width={chartW} height={padT + chartH - horizonY} fill="#ef4444" opacity={0.05} />
-      <line x1={padL} y1={horizonY} x2={w - padR} y2={horizonY} stroke="#ef4444" strokeWidth={1} strokeDasharray="4,4" opacity={0.5} />
-      <line x1={padL} y1={alt30Y} x2={w - padR} y2={alt30Y} stroke="#22c55e" strokeWidth={0.5} strokeDasharray="4,4" opacity={0.3} />
+      <rect x={padL} y={horizonY} width={chartW} height={padT + chartH - horizonY} fill={tokenColor('danger')} opacity={0.05} />
+      <line x1={padL} y1={horizonY} x2={w - padR} y2={horizonY} stroke={tokenColor('danger')} strokeWidth={1} strokeDasharray="4,4" opacity={0.5} />
+      <line x1={padL} y1={alt30Y} x2={w - padR} y2={alt30Y} stroke={tokenColor('success')} strokeWidth={0.5} strokeDasharray="4,4" opacity={0.3} />
 
-      <polyline points={points.map(p => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#6366f1" strokeWidth={2} />
+      <polyline points={points.map(p => `${p.x},${p.y}`).join(' ')} fill="none" stroke={tokenColor('accent')} strokeWidth={2} />
 
       {/* Fill area above horizon */}
       <path
         d={`${pathD} L${points[points.length - 1].x},${horizonY} L${points[0].x},${horizonY} Z`}
-        fill="#6366f1"
+        fill={tokenColor('accent')}
         opacity={0.1}
       />
 
@@ -78,8 +86,8 @@ function VisibilityCalendar({ data }: { data: MonthlyVisibility[] }): React.Reac
       {data.map(d => {
         const intensity = Math.max(0, d.maxAltitude / maxAlt)
         const bg = d.isVisible
-          ? `rgba(99, 102, 241, ${0.2 + intensity * 0.6})`
-          : 'rgba(239, 68, 68, 0.1)'
+          ? tokenColor('accent', 0.2 + intensity * 0.6)
+          : tokenColor('danger', 0.1)
 
         return (
           <div
@@ -117,6 +125,7 @@ function moonIcon(phaseName: string): string {
 }
 
 export function SkyPlanner(): React.ReactElement {
+  const navigate = useNavigate()
   const [lat, setLat] = useState<number | null>(null)
   const [lon, setLon] = useState<number | null>(null)
   const [elevation, setElevation] = useState<number>(0)
@@ -130,6 +139,7 @@ export function SkyPlanner(): React.ReactElement {
   const [altitudeCurve, setAltitudeCurve] = useState<AltitudePoint[]>([])
   const [visibility, setVisibility] = useState<MonthlyVisibility[]>([])
   const [loading, setLoading] = useState(false)
+  const [plan, setPlan] = useState<ForwardPlanView | null>(null)
 
   const loadLocation = useCallback(async () => {
     const [latResult, lonResult, elevResult] = await Promise.all([
@@ -169,6 +179,15 @@ export function SkyPlanner(): React.ReactElement {
     }
   }, [locationLoaded, loadSkyData, lat, lon])
 
+  // The season plan reads the saved site, so it reloads on load and after each save, not on every edit.
+  const loadPlan = useCallback(() => {
+    invoke<ForwardPlanView>('planning:forward').then(setPlan).catch(() => setPlan(null))
+  }, [])
+
+  useEffect(() => {
+    if (locationLoaded) loadPlan()
+  }, [locationLoaded, loadPlan])
+
   const loadTargetDetail = useCallback(async (targetId: string) => {
     if (lat === null || lon === null) return
     setSelectedTarget(targetId)
@@ -182,56 +201,26 @@ export function SkyPlanner(): React.ReactElement {
     setVisibility(vis)
   }, [lat, lon, elevation, date])
 
-  const saveLocation = useCallback(async () => {
-    if (lat === null || lon === null) return
-    await Promise.all([
-      invoke('settings:set', { key: 'observer_latitude', value: String(lat) }),
-      invoke('settings:set', { key: 'observer_longitude', value: String(lon) }),
-      invoke('settings:set', { key: 'observer_elevation', value: String(elevation) })
-    ])
-    loadSkyData()
-  }, [lat, lon, elevation, loadSkyData])
 
   if (!locationLoaded) {
     return (
-      <PageContainer title="Sky Planner" subtitle="Loading...">
-        <p className="text-astro-muted text-sm">Loading observer location...</p>
+      <PageContainer>
+        <Loading label="Loading your site" />
       </PageContainer>
     )
   }
 
   if (lat === null || lon === null) {
     return (
-      <PageContainer title="Sky Planner" subtitle="Set your observer location to get started">
-        <div className="bg-astro-surface border border-astro-border rounded-lg p-6 max-w-md">
-          <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">Observer Location</h2>
-          <div className="space-y-3">
-            <label className="block">
-              <span className="text-xs text-astro-muted">Latitude (°N)</span>
-              <input type="number" step="0.0001" min={-90} max={90}
-                onChange={e => setLat(parseFloat(e.target.value) || null)}
-                placeholder="e.g. 51.5074"
-                className="w-full mt-1 px-3 py-2 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-none focus:border-astro-accent" />
-            </label>
-            <label className="block">
-              <span className="text-xs text-astro-muted">Longitude (°E)</span>
-              <input type="number" step="0.0001" min={-180} max={180}
-                onChange={e => setLon(parseFloat(e.target.value) || null)}
-                placeholder="e.g. -0.1278"
-                className="w-full mt-1 px-3 py-2 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-none focus:border-astro-accent" />
-            </label>
-            <label className="block">
-              <span className="text-xs text-astro-muted">Elevation (m)</span>
-              <input type="number" step="1" min={0}
-                value={elevation}
-                onChange={e => setElevation(parseFloat(e.target.value) || 0)}
-                className="w-full mt-1 px-3 py-2 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-none focus:border-astro-accent" />
-            </label>
-            <button onClick={saveLocation} disabled={lat === null || lon === null}
-              className="px-4 py-2 bg-astro-accent text-white text-sm rounded hover:bg-astro-accent/80 disabled:opacity-50">
-              Save Location
-            </button>
-          </div>
+      <PageContainer>
+        <Card title="Your site">
+          <EmptyState action={<LinkButton onClick={() => navigate(settingsLink('location'))}>Set your site in Settings</LinkButton>}>
+            The Sky planner works out tonight, the moon and each target's season from where your scopes stand. Set your latitude and
+            longitude once in Settings and every page uses it.
+          </EmptyState>
+        </Card>
+        <div className="mt-6">
+          <MosaicPlanner />
         </div>
       </PageContainer>
     )
@@ -241,12 +230,13 @@ export function SkyPlanner(): React.ReactElement {
 
   return (
     <PageContainer
-      title="Sky Planner"
-      subtitle={`Observer: ${lat.toFixed(2)}°N, ${lon.toFixed(2)}°E`}
+      subtitle={`Your site: ${lat.toFixed(2)}°N, ${lon.toFixed(2)}°E, set in Settings`}
       actions={
         <div className="flex items-center gap-2">
+          <LinkButton onClick={() => navigate(settingsLink('location'))}>Change your site</LinkButton>
           <input
             type="date"
+            aria-label="Night of"
             value={date}
             onChange={e => setDate(e.target.value)}
             className="px-3 py-1.5 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-none focus:border-astro-accent"
@@ -261,7 +251,7 @@ export function SkyPlanner(): React.ReactElement {
             {moonInfo && (
               <>
                 <StatCard
-                  label="Moon Phase"
+                  label="Moon phase"
                   value={`${moonIcon(moonInfo.phaseName)} ${moonInfo.phaseName}`}
                   compact
                 />
@@ -275,10 +265,10 @@ export function SkyPlanner(): React.ReactElement {
             {twilight && (
               <>
                 {twilight.astronomicalDusk && (
-                  <StatCard label="Astro Dusk" value={twilight.astronomicalDusk.slice(11, 16)} compact />
+                  <StatCard label="Astro dusk" value={twilight.astronomicalDusk.slice(11, 16)} compact />
                 )}
                 {twilight.astronomicalDawn && (
-                  <StatCard label="Astro Dawn" value={twilight.astronomicalDawn.slice(11, 16)} compact />
+                  <StatCard label="Astro dawn" value={twilight.astronomicalDawn.slice(11, 16)} compact />
                 )}
               </>
             )}
@@ -287,7 +277,9 @@ export function SkyPlanner(): React.ReactElement {
 
         {twilight && (
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-            <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-3">Twilight Times</h2>
+            <h2 className="text-base font-semibold text-astro-text mb-3">
+              Twilight times <Explain concept="twilight" />
+            </h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
                 <span className="text-astro-muted text-xs">Sunset</span>
@@ -328,8 +320,8 @@ export function SkyPlanner(): React.ReactElement {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Best Targets */}
           <div className="lg:col-span-2 bg-astro-surface border border-astro-border rounded-lg p-4">
-            <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-3">
-              Best Targets Tonight
+            <h2 className="text-base font-semibold text-astro-text mb-3">
+              Best targets tonight
             </h2>
             {loading ? (
               <p className="text-astro-muted text-sm">Computing visibility...</p>
@@ -351,7 +343,7 @@ export function SkyPlanner(): React.ReactElement {
                     {bestTargets.map((t, i) => (
                       <tr
                         key={t.targetId}
-                        onClick={() => loadTargetDetail(t.targetId)}
+                        {...pressable(() => loadTargetDetail(t.targetId), { row: true })}
                         className={`border-b border-astro-border/50 cursor-pointer hover:bg-astro-bg/50 transition-colors ${selectedTarget === t.targetId ? 'bg-astro-accent/10' : ''}`}
                       >
                         <td className="py-2 pr-3 text-astro-text">
@@ -360,7 +352,7 @@ export function SkyPlanner(): React.ReactElement {
                         </td>
                         <td className="py-2 pr-3 text-astro-muted text-xs capitalize">{t.objectType.replace(/_/g, ' ')}</td>
                         <td className="py-2 pr-3 text-right">
-                          <span className={t.maxAltitude >= 30 ? 'text-green-400' : t.maxAltitude >= 15 ? 'text-yellow-400' : 'text-red-400'}>
+                          <span className={t.maxAltitude >= 30 ? 'text-astro-success' : t.maxAltitude >= 15 ? 'text-astro-warning' : 'text-astro-danger'}>
                             {t.maxAltitude.toFixed(1)}°
                           </span>
                         </td>
@@ -378,18 +370,18 @@ export function SkyPlanner(): React.ReactElement {
 
           {/* Target Detail Panel */}
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-            <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-3">
-              {selectedName ? `${selectedName}` : 'Select a Target'}
+            <h2 className="text-base font-semibold text-astro-text mb-3">
+              {selectedName ? `${selectedName}` : 'Select a target'}
             </h2>
             {selectedTarget && altitudeCurve.length > 0 ? (
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-xs text-astro-muted mb-2">Altitude Curve</h3>
+                  <h3 className="text-xs text-astro-muted mb-2">Altitude curve</h3>
                   <AltitudeChart data={altitudeCurve} />
                 </div>
                 {visibility.length > 0 && (
                   <div>
-                    <h3 className="text-xs text-astro-muted mb-2">12-Month Visibility</h3>
+                    <h3 className="text-xs text-astro-muted mb-2">12-month visibility</h3>
                     <VisibilityCalendar data={visibility} />
                   </div>
                 )}
@@ -399,6 +391,35 @@ export function SkyPlanner(): React.ReactElement {
             )}
           </div>
         </div>
+      </div>
+
+      {plan?.status === 'ok' && (
+        <div className="mt-6 grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <div className="xl:col-span-2 bg-astro-surface border border-astro-border rounded-lg p-4">
+            <h2 className="text-base font-semibold text-astro-text mb-4">
+              Seasons for targets with work left <Explain concept="seasons" />
+            </h2>
+            <SeasonsTable plan={plan} />
+          </div>
+          <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
+            <h2 className="text-base font-semibold text-astro-text mb-4">New-moon windows</h2>
+            {plan.windows.length === 0 && <p className="text-sm text-astro-muted">No new moon in the next 90 days.</p>}
+            <ul className="space-y-3">
+              {plan.windows.map(w => (
+                <li key={w.newMoon}>
+                  <p className="text-sm text-astro-text">{w.label}</p>
+                  <p className="text-xs text-astro-muted">
+                    {w.targets.length > 0 ? w.targets.map(t => `${t.targetName} (${t.detail})`).join(', ') : 'No target with work left is well placed.'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-6">
+        <MosaicPlanner />
       </div>
     </PageContainer>
   )

@@ -8,7 +8,30 @@ vi.mock('../../src/main/db/connection', () => ({
   getSqlite: () => sqlite
 }))
 
-const { searchTargets, getTargetById, createTarget, updateTarget, getAliasesForTarget, addAlias, mergeTargets } = await import('../../src/main/services/target')
+const { searchTargets, getTargetById, createTarget, updateTarget, getAliasesForTarget, addAlias, mergeTargets, getTargetThumbnail } = await import('../../src/main/services/target')
+const { batchDeleteTargets } = await import('../../src/main/services/batch')
+const { SqliteExperimentStore } = await import('../../src/main/adapters/sqlite-experiments')
+const { SqliteJobStore } = await import('../../src/main/adapters/sqlite-jobs')
+
+const newExperiment = (targetId: string, number: number) => ({
+  targetId,
+  number,
+  name: `Test ${number}`,
+  objective: '',
+  input: { path: `D:/${targetId}/result.fit`, sizeBytes: 1, modifiedAt: null, sha256: 'h' },
+  variants: [{ letter: 'A' as const, parameters: { profile: 'galaxy' as const, quality: 'normal' as const }, outputLabel: `X-exp${number}-A`, outputDir: `D:/x/processed/X-exp${number}-A` }],
+  createdAt: new Date('2026-10-26T09:00:00Z')
+})
+const newJob = (targetId: string) => ({
+  kind: 'post-process' as const,
+  targetId,
+  title: 'Experiment Test 1, variant A',
+  timing: 'window' as const,
+  command: { program: 'bash', args: [], cwd: 'D:/x' },
+  prepare: null,
+  spaceDir: 'D:/x',
+  neededBytes: 1
+})
 
 describe('TargetService', () => {
   beforeEach(() => {
@@ -88,6 +111,37 @@ describe('TargetService', () => {
       const result = searchTargets('', 2, 0)
       expect(result.total).toBe(3)
       expect(result.targets).toHaveLength(2)
+    })
+
+    it('[LF-020] Given catalogue targets, When searching only yours, Then a target counts once a file, folder, night, stage, hand entry or own collection points at it, and a catalogue collection does not', () => {
+      const now = '2026-10-26T00:00:00Z'
+      const add = (id: string, over = '') =>
+        sqlite.prepare(`INSERT INTO targets (id, canonical_name, object_type, created_at, updated_at${over ? ', ' + over.split('=')[0] : ''}) VALUES (?, ?, 'galaxy', ?, ?${over ? ', ?' : ''})`)
+          .run(...[id, `T ${id}`, now, now, ...(over ? [over.split('=')[1]] : [])])
+      for (const id of ['plain', 'filed', 'homed', 'logged', 'mine-col', 'cat-col']) add(id)
+      add('staged', "workflow_stage=stacked")
+      add('foldered', 'folder_path=D:/astro/x')
+      createTarget({ canonicalName: 'By hand', objectType: 'galaxy' })
+
+      sqlite.prepare(`INSERT INTO fits_scans (id, folder_path, started_at, created_at) VALUES ('s1', 'D:/', ?, ?)`).run(now, now)
+      sqlite.prepare(`INSERT INTO fits_files (id, scan_id, file_path, file_name, file_size_bytes, target_id, created_at) VALUES ('f1', 's1', 'D:/a.fit', 'a.fit', 1, 'filed', ?)`).run(now)
+      sqlite.prepare(`INSERT INTO target_home_folders (id, target_id, folder_type, subfolder_path, scanned_at) VALUES ('h1', 'homed', 'lights', 'D:/h', ?)`).run(now)
+      sqlite.prepare(`INSERT INTO observation_sessions (id, date, created_at, updated_at) VALUES ('n1', '2026-10-25', ?, ?)`).run(now, now)
+      sqlite.prepare(`INSERT INTO session_targets (session_id, target_id) VALUES ('n1', 'logged')`).run()
+      sqlite.prepare(`INSERT INTO collections (id, name, is_auto, created_at, updated_at) VALUES ('c1', 'Winter', 0, ?, ?), ('c2', 'Messier', 1, ?, ?)`).run(now, now, now, now)
+      sqlite.prepare(`INSERT INTO collection_memberships (collection_id, target_id, added_at) VALUES ('c1', 'mine-col', ?), ('c2', 'cat-col', ?)`).run(now, now)
+
+      const mine = searchTargets('', 50, 0, { scope: 'mine' })
+      expect(mine.targets.map(t => t.canonicalName).sort()).toEqual(['By hand', 'T filed', 'T foldered', 'T homed', 'T logged', 'T mine-col', 'T staged'])
+      expect(mine.total).toBe(7)
+      expect(searchTargets('', 50, 0, { scope: 'all' }).total).toBe(9)
+      // The scope holds for a typed search too, by name and by alias.
+      expect(searchTargets('T', 50, 0, { scope: 'mine' }).targets.every(t => t.canonicalName !== 'T plain')).toBe(true)
+      addAlias('plain', 'NGC 1', 'ngc')
+      expect(searchTargets('NGC 1', 50, 0, { scope: 'mine' }).total).toBe(0)
+      expect(searchTargets('NGC 1', 50, 0, { scope: 'all' }).total).toBe(1)
+      // Logged nights are looked up by target, so that lookup has its own index.
+      expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_targets_target'").get()).toBeTruthy()
     })
 
     it('Given a target has an alias, When searching by alias text, Then the target appears in results', () => {
@@ -227,10 +281,48 @@ describe('TargetService', () => {
       expect(aliases.some((a) => a.alias === 'Caldwell 20')).toBe(true)
     })
 
+    it('[PE-003] Given experiments and jobs on both targets, When merged, Then they follow the kept target, merged experiments numbered after its own', async () => {
+      const keep = createTarget({ canonicalName: 'NGC 7000', objectType: 'emission_nebula' })
+      const merge = createTarget({ canonicalName: 'Caldwell 20', objectType: 'emission_nebula' })
+      const store = new SqliteExperimentStore(sqlite)
+      await store.create(newExperiment(keep.id, 1))
+      await store.create(newExperiment(merge.id, 1))
+      await store.create(newExperiment(merge.id, 2))
+      const job = await new SqliteJobStore(sqlite).add(newJob(merge.id), new Date())
+      mergeTargets(keep.id, merge.id)
+      expect((await store.list(keep.id)).map(e => [e.name, e.number])).toEqual([['Test 2', 3], ['Test 1', 2], ['Test 1', 1]])
+      expect((await new SqliteJobStore(sqlite).get(job.id))?.targetId).toBe(keep.id)
+    })
+
     it('Given the same ID for both keep and merge, When merging, Then returns null', () => {
       const t = createTarget({ canonicalName: 'Self Merge', objectType: 'star' })
       const result = mergeTargets(t.id, t.id)
       expect(result).toBeNull()
+    })
+  })
+
+  describe('EARS: Target Delete', () => {
+    it('[PE-003] Given a target with queued and finished jobs, When deleted, Then its queued jobs are cancelled and its experiments go with it', async () => {
+      const t = createTarget({ canonicalName: 'M 31', objectType: 'galaxy' })
+      const jobs = new SqliteJobStore(sqlite)
+      const queued = await jobs.add(newJob(t.id), new Date())
+      const done = await jobs.add(newJob(t.id), new Date())
+      await jobs.update(done.id, { state: 'succeeded' })
+      await new SqliteExperimentStore(sqlite).create(newExperiment(t.id, 1))
+      expect(batchDeleteTargets([t.id])).toEqual({ succeeded: 1, failed: 0 })
+      expect(await jobs.get(queued.id)).toMatchObject({ state: 'cancelled', note: 'Its target was deleted.' })
+      expect((await jobs.get(done.id))?.state).toBe('succeeded')
+      expect(await new SqliteExperimentStore(sqlite).list(t.id)).toEqual([])
+    })
+  })
+
+  describe('target pictures (spec 045, D4)', () => {
+    it('[DEV-018] Given a target whose picture is a TIFF, which a browser cannot draw, When its card asks for it, Then no picture is given, so no broken image is drawn', () => {
+      const t = createTarget({ canonicalName: 'TIFF Only', objectType: 'emission_nebula' })
+      for (const name of ['final.tif', 'final.TIFF']) {
+        sqlite.prepare('UPDATE targets SET thumbnail_path = ? WHERE id = ?').run(`/library/tif/${name}`, t.id)
+        expect(getTargetThumbnail(t.id)).toEqual({ data: null })
+      }
     })
   })
 })

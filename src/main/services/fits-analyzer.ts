@@ -1,19 +1,20 @@
 import { getSqlite } from '../db/connection'
-import { parseFitsFile } from '../fits/parser'
+import { parseFitsFile, type FitsParseResult } from '../fits/parser'
+import { inPlaceFrameReader, type FrameReader } from '../fits/frame-reader'
 import { detectStacking } from '../fits/stacking'
-import { linkFitsFilesToTargets, normalizeCatalogName } from './fits-linker'
+import { linkFitsFilesToTargetsPaced, normalizeCatalogName } from './fits-linker'
 import { isAstronomicalName } from './astro-names'
 import { advanceStage } from './workflow'
-import { ulid } from 'ulid'
+import { ulid, monotonicFactory } from 'ulid'
+import { ScanPacer, ScanCancelled, inFlight } from './scan-pacer'
+import { frameFileKind, planRescan, readingSecondsLeft, type FileStamp } from '@astro/domain'
 import fs from 'fs'
 import path from 'path'
 import type {
   FitsScan, FitsScanSummary, FitsFileSummary, FitsFileDetail,
   FitsHeaderRow, FitsScanAggregates, FitsTargetSummary, TargetObservationData,
-  StackedFileDetail
+  StackedFileDetail, ScanFileCounts
 } from '@shared/types'
-
-const FITS_EXTENSIONS = new Set(['.fit', '.fits', '.fts'])
 
 interface WalkedFile {
   filePath: string
@@ -21,38 +22,54 @@ interface WalkedFile {
   sessionFolder: string | null
 }
 
-function walkFitsFiles(dir: string): WalkedFile[] {
+/** Files between live progress reports while finding and checking (ING-016). */
+const PROGRESS_EVERY = 100
+
+/**
+ * Walks the folder reading each directory as a stream rather than one big listing, resting at
+ * the pacer's checkpoints. Links are not followed, so a junction loop cannot trap it.
+ */
+async function walkFitsFiles(dir: string, pacer: ScanPacer, onFound: (count: number) => void): Promise<WalkedFile[]> {
   const results: WalkedFile[] = []
-  const rootDir = path.resolve(dir)
+  const pending: { dir: string; targetFolder: string | null; sessionFolder: string | null; depth: number }[] = [
+    { dir: path.resolve(dir), targetFolder: null, sessionFolder: null, depth: 0 }
+  ]
 
-  function walk(currentDir: string, targetFolder: string | null, sessionFolder: string | null, depth: number): void {
-    let entries: fs.Dirent[]
+  while (pending.length > 0) {
+    const { dir: currentDir, targetFolder, sessionFolder, depth } = pending.pop()!
+    let handle: fs.Dir
     try {
-      entries = fs.readdirSync(currentDir, { withFileTypes: true })
+      handle = await fs.promises.opendir(currentDir, { bufferSize: DIR_BUFFER })
     } catch {
-      return
+      continue
     }
-
-    for (const entry of entries) {
-      const fullPath = path.join(currentDir, entry.name)
-      if (entry.isDirectory()) {
-        if (depth === 0) {
-          walk(fullPath, entry.name, null, 1)
-        } else if (depth === 1) {
-          walk(fullPath, targetFolder, entry.name, 2)
-        } else {
-          walk(fullPath, targetFolder, sessionFolder, depth + 1)
-        }
-      } else if (entry.isFile()) {
-        const ext = path.extname(entry.name).toLowerCase()
-        if (FITS_EXTENSIONS.has(ext)) {
+    try {
+      for await (const entry of handle) {
+        const fullPath = path.join(currentDir, entry.name)
+        if (entry.isDirectory()) {
+          pending.push({
+            dir: fullPath,
+            targetFolder: depth === 0 ? entry.name : targetFolder,
+            sessionFolder: depth === 1 ? entry.name : sessionFolder,
+            depth: depth + 1
+          })
+        } else if (entry.isFile() && frameFileKind(entry.name) !== null) {
+          // FITS and camera RAW (RIG-001): RAW frames join the same index from their EXIF.
           results.push({ filePath: fullPath, folderName: targetFolder, sessionFolder })
+          if (results.length % PROGRESS_EVERY === 0) onFound(results.length)
         }
+        await pacer.checkpoint()
       }
+    } catch (err) {
+      if (err instanceof ScanCancelled) throw err
+      // A folder that vanishes or stops answering mid-listing is skipped, like an unreadable one.
+    } finally {
+      await handle.close().catch(() => undefined)
+      // Every listed folder reports too, so a tree of folders with few frames still shows movement.
+      onFound(results.length)
     }
   }
-
-  walk(rootDir, null, null, 0)
+  onFound(results.length)
   return results
 }
 
@@ -72,22 +89,210 @@ function getHeaderNumber(headerMap: Map<string, { value: string | number | boole
   return null
 }
 
-export function startFolderScan(folderPath: string): FitsScan {
+/** Where scans read stamps and headers: in place until the app starts its reader threads (NFR-023). */
+let makeFrameReader: () => FrameReader = () => inPlaceFrameReader
+
+/** Scans read through readers from `make` from now on, one per scan. The app passes reader threads at start. */
+export function useFrameReaders(make: () => FrameReader): void {
+  makeFrameReader = make
+}
+
+/** One spelling per folder, so "D:\\Astro\\" and "D:\\Astro" are the same scan root. */
+export function normaliseScanRoot(folderPath: string): string {
+  const resolved = path.resolve(folderPath)
+  const root = path.parse(resolved).root
+  return resolved.length > root.length ? resolved.replace(/[\\/]+$/, '') : resolved
+}
+
+/** What a folder scan has done so far, for live progress (ING-007). */
+export type FolderScanProgress = ScanFileCounts
+
+export interface FolderScanOptions {
+  /** Aborting stops the scan at its next checkpoint; what it has stored so far is kept (ING-014). */
+  signal?: AbortSignal
+  onProgress?: (progress: FolderScanProgress) => void
+  /** Overrides the pacing, for tests. */
+  pacer?: ScanPacer
+  /** Overrides where stamps and headers are read, for tests. */
+  reader?: FrameReader
+}
+
+/**
+ * Files in each list handed to a reader, and so rows written per database transaction: small
+ * enough to never hold the app up. Lists are written as each comes back, never waiting for others.
+ */
+const READ_CHUNK = 16
+/** Files stamped per list: a stat is a single call, so lists of them can be longer. */
+const STAMP_CHUNK = 64
+/** Directory entries fetched per call while walking, so a big folder is listed in few round trips. */
+const DIR_BUFFER = 256
+const WRITE_CHUNK = 250
+
+/** Folders being scanned now. Two scans of the same files at once would race each other. */
+const activeRoots = new Set<string>()
+
+const overlaps = (a: string, b: string) => a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep)
+
+/**
+ * Indexes the FITS files under a folder. Long scans are paced and yield to the app between
+ * small pieces of work (NFR-013), report progress (ING-007), can be cancelled (ING-014), and pick
+ * up where a cancelled scan stopped because already-read files are unchanged (ING-008).
+ */
+export async function startFolderScan(requestedPath: string, options: FolderScanOptions = {}): Promise<FitsScan> {
+  const folderPath = normaliseScanRoot(requestedPath)
+  for (const active of activeRoots) {
+    if (overlaps(active, folderPath)) throw new Error(`A scan of ${active} is already running`)
+  }
+  activeRoots.add(folderPath)
+  const reader = options.reader ?? makeFrameReader()
+  try {
+    return await scanFolder(folderPath, options, reader)
+  } finally {
+    activeRoots.delete(folderPath)
+    await reader.close().catch(() => undefined)
+  }
+}
+
+async function scanFolder(folderPath: string, options: FolderScanOptions, reader: FrameReader): Promise<FitsScan> {
   const sqlite = getSqlite()
+  const pacer = options.pacer ?? new ScanPacer(options.signal)
   const now = new Date().toISOString()
   const scanId = ulid()
+  // ulid() draws fresh randomness for every id, which cost most of a large scan's time.
+  const nextId = monotonicFactory()
+  const progress: FolderScanProgress = {
+    step: 'finding', stepStartedAt: Date.now(), filesFound: 0, filesChecked: 0, filesToRead: 0, filesRead: 0, filesUnchanged: 0, quarantined: 0, secondsLeft: null
+  }
+  const report = () => options.onProgress?.({ ...progress })
+  const startStep = (step: FolderScanProgress['step']) => {
+    progress.step = step
+    progress.stepStartedAt = Date.now()
+    report()
+  }
 
   sqlite.prepare(
     `INSERT INTO fits_scans (id, folder_path, file_count, total_size_bytes, status, started_at, created_at)
      VALUES (?, ?, 0, 0, 'running', ?, ?)`
   ).run(scanId, folderPath, now, now)
 
+  let fileCount = 0
+  let totalSize = 0
+  // A reader that fails (a reader thread that died) is not the files' fault: the list is read
+  // again in place, and so is the rest of the scan, so a file is only ever called unreadable for
+  // its own reason and a reader that cannot start is not started again for every list.
+  let using = reader
+  const orInPlace = async <T>(read: (r: FrameReader) => Promise<T>): Promise<T> => {
+    const tried = using
+    try {
+      return await read(tried)
+    } catch (err) {
+      // A thread lost while the user cancels is the cancel, not a failed scan.
+      if (pacer.cancelled) throw new ScanCancelled()
+      if (tried === inPlaceFrameReader) throw err
+      using = inPlaceFrameReader
+      return read(inPlaceFrameReader)
+    }
+  }
+  const chunksOf = <T>(items: T[], size: number): T[][] =>
+    Array.from({ length: Math.ceil(items.length / size) }, (_, c) => items.slice(c * size, (c + 1) * size))
   try {
-    sqlite.prepare("DELETE FROM fits_files WHERE scan_id IN (SELECT id FROM fits_scans WHERE folder_path = ? AND id != ?)").run(folderPath, scanId)
-    sqlite.prepare("DELETE FROM fits_scans WHERE folder_path = ? AND id != ?").run(folderPath, scanId)
+    const fitsFiles = await walkFitsFiles(folderPath, pacer, count => {
+      progress.filesFound = count
+      report()
+    })
+    fileCount = fitsFiles.length
+    progress.filesFound = fileCount
+    startStep('checking')
 
-    const fitsFiles = walkFitsFiles(folderPath)
-    let totalSize = 0
+    // Rescan fast path (ING-008): files whose size and modified time are unchanged keep their row,
+    // headers, quality metrics and target link; only new or changed files are read again.
+    // Lists of files at once (NFR-022, NFR-023): each stat is mostly waiting, on Windows even on
+    // a local disk. A file that vanished between the walk and the stat is treated as removed.
+    const stamps = new Map<string, FileStamp>()
+    const stampLists = chunksOf(fitsFiles.map(f => f.filePath), STAMP_CHUNK)
+    await inFlight(stampLists.length, reader.lanes, async c => {
+      const paths = stampLists[c]
+      const got = await orInPlace(r => r.stamp(paths))
+      for (const stamp of got) {
+        if (!stamp) continue
+        stamps.set(stamp.path, stamp)
+        totalSize += stamp.sizeBytes
+      }
+      progress.filesChecked += paths.length
+      report()
+    }, pacer)
+    // Every indexed file under this folder counts, whichever scan found it: a scan of a parent
+    // folder, or an earlier spelling of this one, must not leave files behind or hide them.
+    const prefix = folderPath + path.sep
+    const under = `substr(file_path, 1, ?) = ?`
+    // Read a page at a time along the file_path index: every path under the folder sorts at or
+    // after the prefix and before the prefix with its separator bumped by one.
+    const upper = folderPath + String.fromCharCode(path.sep.charCodeAt(0) + 1)
+    const page = sqlite.prepare(
+      `SELECT file_path, file_size_bytes, file_modified_at FROM fits_files
+       WHERE file_path > ? AND file_path < ? ORDER BY file_path LIMIT ${WRITE_CHUNK * 8}`
+    )
+    const indexed: { file_path: string; file_size_bytes: number; file_modified_at: string | null }[] = []
+    for (let after = prefix; ;) {
+      const rows = page.all(after, upper) as typeof indexed
+      for (const r of rows) indexed.push(r)
+      if (rows.length === 0) break
+      after = rows[rows.length - 1].file_path
+      await pacer.checkpoint()
+    }
+    const plan = planRescan(
+      indexed.map(r => ({ path: r.file_path, sizeBytes: r.file_size_bytes, modifiedAt: r.file_modified_at ?? '' })),
+      [...stamps.values()]
+    )
+    // An unreadable file that has not changed stays in quarantine without being read again.
+    const quarantined = sqlite.prepare(
+      `SELECT file_path, size_bytes, modified_at FROM quarantined_files WHERE ${under}`
+    ).all(prefix.length, prefix) as { file_path: string; size_bytes: number | null; modified_at: string | null }[]
+    const stillQuarantined = new Set(
+      quarantined
+        .filter(q => {
+          const now = stamps.get(q.file_path)
+          return now !== undefined && now.sizeBytes === q.size_bytes && now.modifiedAt === q.modified_at
+        })
+        .map(q => q.file_path)
+    )
+    const keep = sqlite.prepare('UPDATE fits_files SET scan_id = ? WHERE file_path = ?')
+    const drop = sqlite.prepare('DELETE FROM fits_files WHERE file_path = ?')
+    const keepQuarantine = sqlite.prepare('UPDATE quarantined_files SET folder_path = ? WHERE file_path = ?')
+    const release = sqlite.prepare('DELETE FROM quarantined_files WHERE file_path = ?')
+    // In chunks, so a library of a hundred thousand files never holds the app up at once. Every
+    // kept file moves to this scan before older scans of the folder go (they cascade to their files).
+    // A changed file keeps its old row until its new one is written, so a cancel in between loses
+    // nothing: the next scan sees it as changed and reads it again.
+    const inChunks = async (paths: string[], run: (p: string) => void) => {
+      for (let i = 0; i < paths.length; i += WRITE_CHUNK) {
+        sqlite.transaction(() => { for (const p of paths.slice(i, i + WRITE_CHUNK)) run(p) })()
+        await pacer.checkpoint()
+      }
+    }
+    await inChunks([...plan.unchanged, ...plan.changed], p => keep.run(scanId, p))
+    await inChunks(plan.removed, p => drop.run(p))
+    sqlite.transaction(() => {
+      sqlite.prepare("DELETE FROM fits_scans WHERE folder_path = ? AND id != ?").run(folderPath, scanId)
+      for (const q of quarantined) {
+        if (stillQuarantined.has(q.file_path)) keepQuarantine.run(folderPath, q.file_path)
+        else release.run(q.file_path)
+      }
+    })()
+    const readSet = new Set([...plan.added, ...plan.changed])
+    const toRead = fitsFiles.filter(f => readSet.has(f.filePath) && !stillQuarantined.has(f.filePath))
+    progress.filesUnchanged = plan.unchanged.length
+    progress.quarantined = stillQuarantined.size
+    progress.filesToRead = toRead.length
+    startStep('reading')
+
+    // A file that cannot be parsed is set aside with the reason and the scan carries on (ING-006).
+    const quarantine = sqlite.prepare(
+      `INSERT INTO quarantined_files (file_path, folder_path, error, size_bytes, modified_at, quarantined_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(file_path) DO UPDATE SET folder_path = excluded.folder_path, error = excluded.error,
+         size_bytes = excluded.size_bytes, modified_at = excluded.modified_at, quarantined_at = excluded.quarantined_at`
+    )
 
     const insertFile = sqlite.prepare(
       `INSERT OR IGNORE INTO fits_files (
@@ -96,14 +301,14 @@ export function startFolderScan(folderPath: string): FitsScan {
         gain, offset_val, ccd_temp, xpixsz, ypixsz, xbinning, ybinning,
         ra, dec, airmass, bitpix, naxis1, naxis2, bscale, bzero,
         image_type, software, is_stacked, ncombine, total_exposure, calstat,
-        pixel_min, pixel_max, pixel_mean, pixel_stddev, created_at
+        pixel_min, pixel_max, pixel_mean, pixel_stddev, created_at, source_format
       ) VALUES (
         ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?
       )`
     )
 
@@ -112,97 +317,114 @@ export function startFolderScan(folderPath: string): FitsScan {
        VALUES (?, ?, ?, ?, ?, ?)`
     )
 
-    const batchSize = 50
-    for (let i = 0; i < fitsFiles.length; i += batchSize) {
-      const batch = fitsFiles.slice(i, i + batchSize)
-      const transaction = sqlite.transaction(() => {
-        for (const { filePath, folderName, sessionFolder } of batch) {
-          const fileId = ulid()
-          const fileName = path.basename(filePath)
-          let stat: fs.Stats
-          try {
-            stat = fs.statSync(filePath)
-          } catch {
-            continue
-          }
-          const fileSizeBytes = stat.size
-          const fileModifiedAt = stat.mtime.toISOString()
-          totalSize += fileSizeBytes
+    const store = (file: WalkedFile, stamp: FileStamp, result: FitsParseResult) => {
+      const { filePath, folderName, sessionFolder } = file
+      // Replaces the row of a changed file in the same transaction as its new one.
+      drop.run(filePath)
+      if (!result.isValid) {
+        quarantine.run(filePath, folderPath, result.error ?? 'Unreadable FITS file', stamp.sizeBytes, stamp.modifiedAt, now)
+        progress.quarantined++
+        return
+      }
 
-          const result = parseFitsFile(filePath)
-          if (!result.isValid) continue
+      const hm = result.headerMap
+      const stacking = detectStacking(hm)
+      const fileId = nextId()
 
-          const hm = result.headerMap
-          const stacking = detectStacking(hm)
+      const objectName = getHeaderString(hm, 'OBJECT') ?? folderName
+      const ra = getHeaderString(hm, 'RA', 'OBJCTRA', 'CRVAL1')
+      const dec = getHeaderString(hm, 'DEC', 'OBJCTDEC', 'CRVAL2')
+      const software = getHeaderString(hm, 'SWCREATE', 'PROGRAM', 'SOFTWARE', 'CREATOR')
 
-          const objectName = getHeaderString(hm, 'OBJECT') ?? folderName
-          const ra = getHeaderString(hm, 'RA', 'OBJCTRA', 'CRVAL1')
-          const dec = getHeaderString(hm, 'DEC', 'OBJCTDEC', 'CRVAL2')
-          const software = getHeaderString(hm, 'SWCREATE', 'PROGRAM', 'SOFTWARE', 'CREATOR')
+      const insertResult = insertFile.run(
+        fileId, scanId, filePath, path.basename(filePath), stamp.sizeBytes, stamp.modifiedAt, folderName, sessionFolder,
+        objectName,
+        getHeaderString(hm, 'TELESCOP'),
+        getHeaderString(hm, 'INSTRUME'),
+        getHeaderString(hm, 'OBSERVER'),
+        getHeaderNumber(hm, 'EXPTIME', 'EXPOSURE'),
+        getHeaderString(hm, 'DATE-OBS'),
+        getHeaderString(hm, 'FILTER'),
+        getHeaderNumber(hm, 'GAIN'),
+        getHeaderNumber(hm, 'OFFSET'),
+        getHeaderNumber(hm, 'CCD-TEMP', 'SET-TEMP'),
+        getHeaderNumber(hm, 'XPIXSZ'),
+        getHeaderNumber(hm, 'YPIXSZ'),
+        getHeaderNumber(hm, 'XBINNING'),
+        getHeaderNumber(hm, 'YBINNING'),
+        ra, dec,
+        getHeaderNumber(hm, 'AIRMASS'),
+        getHeaderNumber(hm, 'BITPIX'),
+        getHeaderNumber(hm, 'NAXIS1'),
+        getHeaderNumber(hm, 'NAXIS2'),
+        getHeaderNumber(hm, 'BSCALE'),
+        getHeaderNumber(hm, 'BZERO'),
+        getHeaderString(hm, 'IMAGETYP', 'FRAME'),
+        software,
+        stacking.isStacked ? 1 : 0,
+        stacking.ncombine,
+        stacking.totalExposure,
+        stacking.calstat,
+        result.imageStats?.min ?? null,
+        result.imageStats?.max ?? null,
+        result.imageStats?.mean ?? null,
+        result.imageStats?.stddev ?? null,
+        now,
+        frameFileKind(filePath) === 'fits' ? 'fits' : 'raw'
+      )
 
-          const insertResult = insertFile.run(
-            fileId, scanId, filePath, fileName, fileSizeBytes, fileModifiedAt, folderName, sessionFolder,
-            objectName,
-            getHeaderString(hm, 'TELESCOP'),
-            getHeaderString(hm, 'INSTRUME'),
-            getHeaderString(hm, 'OBSERVER'),
-            getHeaderNumber(hm, 'EXPTIME', 'EXPOSURE'),
-            getHeaderString(hm, 'DATE-OBS'),
-            getHeaderString(hm, 'FILTER'),
-            getHeaderNumber(hm, 'GAIN'),
-            getHeaderNumber(hm, 'OFFSET'),
-            getHeaderNumber(hm, 'CCD-TEMP', 'SET-TEMP'),
-            getHeaderNumber(hm, 'XPIXSZ'),
-            getHeaderNumber(hm, 'YPIXSZ'),
-            getHeaderNumber(hm, 'XBINNING'),
-            getHeaderNumber(hm, 'YBINNING'),
-            ra, dec,
-            getHeaderNumber(hm, 'AIRMASS'),
-            getHeaderNumber(hm, 'BITPIX'),
-            getHeaderNumber(hm, 'NAXIS1'),
-            getHeaderNumber(hm, 'NAXIS2'),
-            getHeaderNumber(hm, 'BSCALE'),
-            getHeaderNumber(hm, 'BZERO'),
-            getHeaderString(hm, 'IMAGETYP', 'FRAME'),
-            software,
-            stacking.isStacked ? 1 : 0,
-            stacking.ncombine,
-            stacking.totalExposure,
-            stacking.calstat,
-            result.imageStats?.min ?? null,
-            result.imageStats?.max ?? null,
-            result.imageStats?.mean ?? null,
-            result.imageStats?.stddev ?? null,
-            now
-          )
+      if (insertResult.changes === 0) return
 
-          if (insertResult.changes === 0) continue
-
-          for (let ordinal = 0; ordinal < result.headers.length; ordinal++) {
-            const h = result.headers[ordinal]
-            const valueStr = h.value === null ? null : String(h.value)
-            insertHeader.run(ulid(), fileId, h.keyword, valueStr, h.comment, ordinal)
-          }
-        }
-      })
-      transaction()
+      for (let ordinal = 0; ordinal < result.headers.length; ordinal++) {
+        const h = result.headers[ordinal]
+        const valueStr = h.value === null ? null : String(h.value)
+        insertHeader.run(nextId(), fileId, h.keyword, valueStr, h.comment, ordinal)
+      }
     }
+
+    // Headers are read outside any transaction, a few lists at once so each file's wait for the
+    // disk overlaps the others' (NFR-022, NFR-023) but the disk or the NAS is never flooded. Each
+    // list is written in one go as soon as it is read, without waiting for the lists beside it,
+    // and kept, so a cancelled scan resumes from where it stopped: inFlight lets the lists under
+    // way finish, and be written, before it reports the cancel.
+    const readLists = chunksOf(toRead, READ_CHUNK)
+    const readingSince = Date.now()
+    await inFlight(readLists.length, reader.lanes, async c => {
+      const files = readLists[c]
+      const results = await orInPlace(r => r.read(files.map(f => f.filePath)))
+      // Lists that come back together are written a turn apart, so the app answers in between.
+      await new Promise(resolve => setImmediate(resolve))
+      sqlite.transaction(() => { files.forEach((file, k) => store(file, stamps.get(file.filePath)!, results[k])) })()
+      progress.filesRead += files.length
+      progress.secondsLeft = readingSecondsLeft(progress.filesRead, progress.filesToRead, Date.now() - readingSince)
+      report()
+    }, pacer)
+    progress.secondsLeft = null
 
     const completedAt = new Date().toISOString()
     sqlite.prepare(
       `UPDATE fits_scans SET file_count = ?, total_size_bytes = ?, status = 'completed', completed_at = ? WHERE id = ?`
-    ).run(fitsFiles.length, totalSize, completedAt, scanId)
+    ).run(fileCount, totalSize, completedAt, scanId)
 
+    startStep('linking')
     autoCreateTargetsFromScan(sqlite, scanId)
-    linkFitsFilesToTargets(scanId)
+    await linkFitsFilesToTargetsPaced(scanId, () => pacer.checkpoint())
     advanceLinkedTargets(sqlite, scanId)
 
     return getScanById(scanId)!
   } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err)
+    const cancelled = err instanceof ScanCancelled
+    // A cancelled scan keeps its row: files already moved to it, or read by it, belong to it.
     sqlite.prepare(
-      `UPDATE fits_scans SET status = 'failed', error_message = ?, completed_at = ? WHERE id = ?`
-    ).run(errorMsg, new Date().toISOString(), scanId)
+      `UPDATE fits_scans SET status = ?, error_message = ?, file_count = ?, total_size_bytes = ?, completed_at = ? WHERE id = ?`
+    ).run(cancelled ? 'cancelled' : 'failed', cancelled ? null : err instanceof Error ? err.message : String(err),
+      fileCount, totalSize, new Date().toISOString(), scanId)
+    if (cancelled) {
+      // Link what was read, so a cancelled scan still shows its targets. It yields between chunks
+      // but does not rest: the user asked for the scan to stop.
+      autoCreateTargetsFromScan(sqlite, scanId)
+      await linkFitsFilesToTargetsPaced(scanId, () => new Promise(resolve => setImmediate(resolve)))
+    }
     throw err
   }
 }

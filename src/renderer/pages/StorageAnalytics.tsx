@@ -5,6 +5,7 @@ import { StorageBreakdownChart } from '../components/analytics/StorageBreakdownC
 import { GrowthTrendChart } from '../components/analytics/GrowthTrendChart'
 import { invoke } from '../hooks/useIPC'
 import type { StorageCurrentStats, StorageGrowthProjection, StorageSnapshot } from '@shared/types'
+import { Loading, Button } from '../components/ui'
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B'
@@ -52,36 +53,34 @@ export function StorageAnalytics(): React.ReactElement {
 
   if (loading || !stats) {
     return (
-      <PageContainer title="Storage Analytics">
-        <div className="text-astro-muted">Loading storage analytics...</div>
+      <PageContainer>
+        <Loading label="Working out your storage" rows={4} />
       </PageContainer>
     )
   }
 
   return (
     <PageContainer
-      title="Storage Analytics"
-      subtitle="Analyze storage usage, growth trends, and data breakdowns"
       actions={
-        <button
+        <Button
+          variant="primary"
           onClick={handleCaptureSnapshot}
-          disabled={capturing}
-          className="px-4 py-2 bg-astro-accent text-astro-bg rounded-lg text-sm font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
+          busy={capturing}
         >
-          {capturing ? 'Capturing...' : 'Capture Snapshot'}
-        </button>
+          {capturing ? 'Capturing…' : 'Capture snapshot'}
+        </Button>
       }
     >
       {/* Summary cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-        <StatCard label="Total Storage" value={formatBytes(stats.totalSizeBytes)} accent />
+        <StatCard label="Total Storage" value={formatBytes(stats.totalSizeBytes)} amount={stats.totalSizeBytes} accent />
         <StatCard label="Total Files" value={stats.totalFiles.toLocaleString()} />
         <StatCard
-          label="Daily Growth"
+          label="Daily growth"
           value={projection ? formatBytes(projection.dailyGrowthBytes) : '--'}
         />
         <StatCard
-          label="Monthly Growth"
+          label="Monthly growth"
           value={projection ? formatBytes(projection.monthlyGrowthBytes) : '--'}
         />
       </div>
@@ -89,13 +88,13 @@ export function StorageAnalytics(): React.ReactElement {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
         {/* Growth Trend */}
         <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-          <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">Growth Trend</h2>
+          <h2 className="text-base font-semibold text-astro-text mb-4">Growth trend</h2>
           <GrowthTrendChart snapshots={snapshots} />
         </div>
 
         {/* By Image Type */}
         <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-          <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">By Image Type</h2>
+          <h2 className="text-base font-semibold text-astro-text mb-4">By image type</h2>
           <StorageBreakdownChart
             data={stats.byImageType.map((t) => ({ label: t.type, value: t.sizeBytes }))}
             formatValue={formatBytes}
@@ -104,7 +103,7 @@ export function StorageAnalytics(): React.ReactElement {
 
         {/* By Target */}
         <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-          <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">By Target</h2>
+          <h2 className="text-base font-semibold text-astro-text mb-4">By target</h2>
           <StorageBreakdownChart
             data={stats.byTarget.slice(0, 10).map((t) => ({ label: t.name, value: t.sizeBytes }))}
             formatValue={formatBytes}
@@ -113,7 +112,7 @@ export function StorageAnalytics(): React.ReactElement {
 
         {/* By Filter */}
         <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-          <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">By Filter</h2>
+          <h2 className="text-base font-semibold text-astro-text mb-4">By filter</h2>
           <StorageBreakdownChart
             data={stats.byFilter.map((f) => ({ label: f.filter, value: f.sizeBytes }))}
             formatValue={formatBytes}
@@ -124,7 +123,7 @@ export function StorageAnalytics(): React.ReactElement {
       {/* Snapshot History */}
       {snapshots.length > 0 && (
         <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
-          <h2 className="text-sm font-semibold text-astro-muted uppercase tracking-wider mb-4">Snapshot History</h2>
+          <h2 className="text-base font-semibold text-astro-text mb-4">Snapshot history</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>

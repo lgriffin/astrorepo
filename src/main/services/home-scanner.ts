@@ -4,15 +4,19 @@ import { getSqlite } from '../db/connection'
 import { normalizeCatalogName } from './fits-linker'
 import { isAstronomicalName } from './astro-names'
 import { startFolderScan } from './fits-analyzer'
+import { ScanPacer, ScanCancelled, inFlight, FILES_IN_FLIGHT } from './scan-pacer'
 import { advanceStage } from './workflow'
 import { syncTargetsToCollections } from './collection'
 import { ulid } from 'ulid'
+import { READABLE_RAW_EXTENSIONS, UNREAD_RAW_EXTENSIONS } from '@astro/domain'
 import type {
   HomeFolderTarget, HomeScanResult, HomeScanProgress, HomeScanPhaseProgress,
   TargetHomeData, TargetSubfolderDetail, TargetFolderBreakdown
 } from '@shared/types'
 
 const FITS_EXTENSIONS = new Set(['.fit', '.fits', '.fts'])
+/** A raw folder may hold camera RAW frames as well as FITS (RIG-001). */
+const FRAME_EXTENSIONS = new Set<string>([...FITS_EXTENSIONS, ...READABLE_RAW_EXTENSIONS, ...UNREAD_RAW_EXTENSIONS])
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.tif', '.tiff'])
 const TIF_EXTENSIONS = new Set(['.tif', '.tiff'])
 
@@ -55,12 +59,23 @@ interface TargetAccumulator {
 }
 
 function makePhases(): HomeScanPhaseProgress[] {
-  return [
-    { name: 'raw', status: 'pending', foldersFound: 0 },
-    { name: 'stacked', status: 'pending', foldersFound: 0 },
-    { name: 'tif', status: 'pending', foldersFound: 0 },
-    { name: 'images', status: 'pending', foldersFound: 0 },
-  ]
+  return (['raw', 'stacked', 'tif', 'images'] as const).map(name => ({
+    name, status: 'pending', foldersFound: 0, foldersSearched: 0, filesCounted: 0, currentFolder: null
+  }))
+}
+
+/**
+ * The home folder and the folder each part of the library is read from (specs/044-library-layout):
+ * chosen in Settings, or found by its conventional name.
+ */
+export interface LibraryFolderPaths {
+  home: string
+  folders: Record<'raw' | 'stacked' | 'tif' | 'images', string>
+}
+
+/** The folders a scan reads when it is given none: the conventional names under the home folder. */
+function conventionalFolders(home: string): LibraryFolderPaths['folders'] {
+  return { raw: path.join(home, 'raw'), stacked: path.join(home, 'stacked'), tif: path.join(home, 'tif'), images: path.join(home, 'images') }
 }
 
 let scanState: HomeScanProgress = {
@@ -68,9 +83,27 @@ let scanState: HomeScanProgress = {
   phases: makePhases(),
   currentPhaseIndex: 0,
   totalTargetsFound: 0,
+  files: null,
+  startedAt: null,
+  finishing: null,
   result: null,
   error: null
 }
+
+/**
+ * Live counts while a phase looks for target folders (ING-016): `counts` is the phase's own
+ * progress row, and the folder being opened is named relative to the phase's folder `root`.
+ */
+interface Tally {
+  counts: Pick<HomeScanPhaseProgress, 'foldersSearched' | 'filesCounted' | 'currentFolder'>
+  root: string
+}
+
+/** Counts nothing: for walks that are not part of discovery. */
+const noTally = (): Tally => ({ counts: { foldersSearched: 0, filesCounted: 0, currentFolder: null }, root: '' })
+
+/** Set while a scan runs; aborting it cancels the scan at its next checkpoint (ING-014). */
+let scanAbort: AbortController | null = null
 
 function buildTargetLookup(): Map<string, TargetLookup> {
   const sqlite = getSqlite()
@@ -107,55 +140,87 @@ function matchFolderToTarget(
   return undefined
 }
 
-function collectSubfolderDetail(dir: string, extensions: Set<string>): TargetSubfolderDetail[] {
-  const subfolders: TargetSubfolderDetail[] = []
-
-  let entries: fs.Dirent[]
+/** Lists a folder a batch at a time, resting at the pacer's checkpoints. Unreadable folders are empty. */
+async function listDir(dir: string, pacer: ScanPacer, tally: Tally = noTally()): Promise<fs.Dirent[]> {
+  const entries: fs.Dirent[] = []
+  let handle: fs.Dir
+  tally.counts.foldersSearched++
+  // Named before it is opened: a cold folder on a sleeping disk can take seconds to answer.
+  const where = path.relative(tally.root, dir)
+  if (where) tally.counts.currentFolder = where
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
+    handle = await fs.promises.opendir(dir, { bufferSize: 256 })
   } catch {
-    return subfolders
+    return entries
   }
-
-  let rootFileCount = 0
-  let rootSizeBytes = 0
-  for (const entry of entries) {
-    if (entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase())) {
-      rootFileCount++
-      try {
-        rootSizeBytes += fs.statSync(path.join(dir, entry.name)).size
-      } catch { /* skip */ }
+  try {
+    for await (const entry of handle) {
+      entries.push(entry)
+      await pacer.checkpoint()
     }
+  } catch (err) {
+    if (err instanceof ScanCancelled) throw err
+  } finally {
+    await handle.close().catch(() => undefined)
   }
-  if (rootFileCount > 0) {
-    subfolders.push({ name: null, path: dir, fileCount: rootFileCount, totalSizeBytes: rootSizeBytes })
+  return entries
+}
+
+async function sizeOf(file: string): Promise<number> {
+  try {
+    return (await fs.promises.stat(file)).size
+  } catch {
+    return 0
+  }
+}
+
+/** The total size of the files, a few asked of the disk at once (NFR-022); each one sized moves the count (ING-016). */
+async function totalSize(files: string[], pacer: ScanPacer, tally: Tally): Promise<number> {
+  let total = 0
+  await inFlight(files.length, FILES_IN_FLIGHT, async k => {
+    total += await sizeOf(files[k])
+    tally.counts.filesCounted++
+  }, pacer)
+  return total
+}
+
+/** Files sized together while a folder is walked: a few hundred paths held at once, however big the folder. */
+const SIZE_BATCH = 256
+
+async function collectSubfolderDetail(dir: string, extensions: Set<string>, pacer: ScanPacer, tally: Tally): Promise<TargetSubfolderDetail[]> {
+  const subfolders: TargetSubfolderDetail[] = []
+  const entries = await listDir(dir, pacer, tally)
+  const wanted = (name: string) => extensions.has(path.extname(name).toLowerCase())
+
+  const rootFiles = entries.filter(e => e.isFile() && wanted(e.name)).map(e => path.join(dir, e.name))
+  if (rootFiles.length > 0) {
+    subfolders.push({ name: null, path: dir, fileCount: rootFiles.length, totalSizeBytes: await totalSize(rootFiles, pacer, tally) })
   }
 
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
     const subPath = path.join(dir, entry.name)
+    let batch: string[] = []
     let count = 0
     let sizeBytes = 0
-    function walkSub(d: string): void {
-      let subEntries: fs.Dirent[]
-      try {
-        subEntries = fs.readdirSync(d, { withFileTypes: true })
-      } catch {
-        return
-      }
-      for (const e of subEntries) {
+    const flush = async () => {
+      sizeBytes += await totalSize(batch, pacer, tally)
+      batch = []
+    }
+    const pending = [subPath]
+    while (pending.length > 0) {
+      const d = pending.pop()!
+      for (const e of await listDir(d, pacer, tally)) {
         const full = path.join(d, e.name)
-        if (e.isDirectory()) {
-          walkSub(full)
-        } else if (e.isFile() && extensions.has(path.extname(e.name).toLowerCase())) {
+        if (e.isDirectory()) pending.push(full)
+        else if (e.isFile() && wanted(e.name)) {
           count++
-          try {
-            sizeBytes += fs.statSync(full).size
-          } catch { /* skip */ }
+          batch.push(full)
+          if (batch.length >= SIZE_BATCH) await flush()
         }
       }
     }
-    walkSub(subPath)
+    await flush()
     if (count > 0) {
       subfolders.push({ name: entry.name, path: subPath, fileCount: count, totalSizeBytes: sizeBytes })
     }
@@ -164,22 +229,16 @@ function collectSubfolderDetail(dir: string, extensions: Set<string>): TargetSub
   return subfolders
 }
 
-function discoverTargetFolders(
+async function discoverTargetFolders(
   dir: string,
   extensions: Set<string>,
-  targetLookup: Map<string, TargetLookup>
-): FolderDiscovery[] {
-  if (!fs.existsSync(dir)) return []
+  targetLookup: Map<string, TargetLookup>,
+  pacer: ScanPacer,
+  tally: Tally
+): Promise<FolderDiscovery[]> {
   const discoveries: FolderDiscovery[] = []
 
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return discoveries
-  }
-
-  for (const entry of entries) {
+  for (const entry of await listDir(dir, pacer, tally)) {
     if (!entry.isDirectory()) continue
     const folderName = entry.name
     const normalized = normalizeCatalogName(folderName)
@@ -190,7 +249,7 @@ function discoverTargetFolders(
     if (!matchedTarget && !isAstro) continue
 
     const folderPath = path.join(dir, folderName)
-    const subfolders = collectSubfolderDetail(folderPath, extensions)
+    const subfolders = await collectSubfolderDetail(folderPath, extensions, pacer, tally)
     const totalFiles = subfolders.reduce((s, f) => s + f.fileCount, 0)
     const totalSizeBytes = subfolders.reduce((s, f) => s + f.totalSizeBytes, 0)
 
@@ -207,17 +266,12 @@ function discoverTargetFolders(
     })
   }
 
+  tally.counts.currentFolder = null
   return discoveries
 }
 
-function findFirstImage(dir: string): string | null {
-  if (!fs.existsSync(dir)) return null
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return null
-  }
+async function findFirstImage(dir: string, pacer: ScanPacer): Promise<string | null> {
+  const entries = await listDir(dir, pacer)
   for (const entry of entries) {
     if (entry.isFile() && IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
       return path.join(dir, entry.name)
@@ -225,7 +279,7 @@ function findFirstImage(dir: string): string | null {
   }
   for (const entry of entries) {
     if (entry.isDirectory()) {
-      const found = findFirstImage(path.join(dir, entry.name))
+      const found = await findFirstImage(path.join(dir, entry.name), pacer)
       if (found) return found
     }
   }
@@ -279,8 +333,17 @@ function persistTargetHomeData(
   `).run(targetId, rawFiles, stackedFiles, tifFiles, imageFiles, rawPath, stackedPath, tifPath, imagesPath, suggested)
 }
 
-export function startHomeScan(homePath: string): { started: boolean; reason?: string } {
-  if (scanState.status === 'scanning') {
+/**
+ * Starts a scan of the home folder in the background and returns at once. The scan is paced so
+ * the app and the PC stay usable however large the library is (NFR-013), reports live counts
+ * (ING-007), and can be cancelled (ING-014). `pacer` overrides the pacing, for tests.
+ */
+export function startHomeScan(
+  homePath: string,
+  pacer?: (signal: AbortSignal) => ScanPacer,
+  folders: LibraryFolderPaths['folders'] = conventionalFolders(homePath)
+): { started: boolean; reason?: string } {
+  if (scanState.status === 'scanning' || scanState.status === 'cancelling') {
     return { started: false, reason: 'Scan already in progress' }
   }
 
@@ -289,14 +352,47 @@ export function startHomeScan(homePath: string): { started: boolean; reason?: st
     phases: makePhases(),
     currentPhaseIndex: 0,
     totalTargetsFound: 0,
+    files: null,
+    startedAt: new Date().toISOString(),
+    finishing: null,
     result: null,
     error: null
   }
+  const abort = new AbortController()
+  scanAbort = abort
 
-  const rawDir = path.join(homePath, 'raw')
-  const stackedDir = path.join(homePath, 'stacked')
-  const tifDir = path.join(homePath, 'tif')
-  const imagesDir = path.join(homePath, 'images')
+  void runHomeScan(homePath, folders, abort.signal, pacer?.(abort.signal) ?? new ScanPacer(abort.signal))
+    .then(result => {
+      scanState.status = 'done'
+      scanState.result = result
+    })
+    .catch(err => {
+      if (err instanceof ScanCancelled || abort.signal.aborted) {
+        scanState.status = 'cancelled'
+      } else {
+        scanState.status = 'error'
+        scanState.error = err instanceof Error ? err.message : String(err)
+      }
+    })
+    .finally(() => {
+      if (scanAbort === abort) scanAbort = null
+    })
+
+  return { started: true }
+}
+
+/**
+ * Stops the running scan at its next checkpoint (ING-014). FITS files read so far stay indexed,
+ * so the next scan reads only what this one did not reach (ING-008).
+ */
+export function cancelHomeScan(): { cancelled: boolean } {
+  if (!scanAbort || scanState.status !== 'scanning') return { cancelled: false }
+  scanState.status = 'cancelling'
+  scanAbort.abort()
+  return { cancelled: true }
+}
+
+async function runHomeScan(homePath: string, folders: LibraryFolderPaths['folders'], signal: AbortSignal, pacer: ScanPacer): Promise<HomeScanResult> {
   const targetMap = new Map<string, TargetAccumulator>()
 
   function getOrCreateAccum(normalizedName: string, folderName: string, targetId: string | null): TargetAccumulator {
@@ -329,213 +425,165 @@ export function startHomeScan(homePath: string): { started: boolean; reason?: st
     }
   }
 
-  function finalizeResults(): void {
-    try {
-      const sqlite = getSqlite()
-      const result: HomeScanResult = {
-        homePath,
-        targets: [],
-        rawScanned: scanState.phases[0].foldersFound > 0,
-        created: 0,
-        advanced: 0
+  const phases: { dir: string; extensions: Set<string>; field: 'rawDiscovery' | 'stackedDiscovery' | 'tifDiscovery' | 'imagesDiscovery'; fits: boolean }[] = [
+    { dir: folders.raw, extensions: FRAME_EXTENSIONS, field: 'rawDiscovery', fits: true },
+    { dir: folders.stacked, extensions: FITS_EXTENSIONS, field: 'stackedDiscovery', fits: true },
+    { dir: folders.tif, extensions: TIF_EXTENSIONS, field: 'tifDiscovery', fits: false },
+    { dir: folders.images, extensions: IMAGE_EXTENSIONS, field: 'imagesDiscovery', fits: false },
+  ]
+
+  let targetLookup = buildTargetLookup()
+  for (let i = 0; i < phases.length; i++) {
+    const { dir, extensions, field, fits } = phases[i]
+    const phase = scanState.phases[i]
+    phase.folder = dir
+    scanState.currentPhaseIndex = i
+    phase.status = 'discovering'
+    const discoveries = await discoverTargetFolders(dir, extensions, targetLookup, pacer, { counts: phase, root: dir })
+    phase.foldersFound = discoveries.length
+
+    if (fits && fs.existsSync(dir)) {
+      phase.status = 'scanning_fits'
+      scanState.files = null
+      // A failed FITS scan fails the home scan: finishing as done would hide files never indexed.
+      await startFolderScan(dir, { signal, pacer, onProgress: counts => { scanState.files = counts } })
+      targetLookup = buildTargetLookup()
+    }
+
+    mergeDiscoveries(discoveries, targetLookup, field)
+    phase.status = 'complete'
+    await pacer.checkpoint()
+  }
+
+  return finalizeResults(homePath, targetMap, pacer)
+}
+
+async function finalizeResults(homePath: string, targetMap: Map<string, TargetAccumulator>, pacer: ScanPacer): Promise<HomeScanResult> {
+  const sqlite = getSqlite()
+  const result: HomeScanResult = {
+    homePath,
+    targets: [],
+    rawScanned: scanState.phases[0].foldersFound > 0,
+    created: 0,
+    advanced: 0
+  }
+
+  // Final lookup rebuild to pick up all targets created by FITS scans
+  const finalLookup = buildTargetLookup()
+
+  // Resolve any accumulators still missing a targetId
+  for (const [normalizedName, acc] of targetMap) {
+    await pacer.checkpoint()
+    if (acc.targetId) continue
+    const matched = finalLookup.get(normalizedName)
+    if (matched) {
+      acc.targetId = matched.id
+    } else if (isAstronomicalName(acc.targetName)) {
+      const id = ulid()
+      const now = new Date().toISOString()
+      sqlite.prepare(`
+        INSERT OR IGNORE INTO targets (id, canonical_name, object_type, workflow_stage, is_custom, created_at, updated_at)
+        VALUES (?, ?, 'unknown', 'not_observed', 0, ?, ?)
+      `).run(id, normalizeCatalogName(acc.targetName), now, now)
+      const created = sqlite.prepare('SELECT id, canonical_name, workflow_stage FROM targets WHERE canonical_name = ?').get(normalizeCatalogName(acc.targetName)) as TargetLookup | undefined
+      if (created) {
+        acc.targetId = created.id
+        result.created++
       }
-
-      // Final lookup rebuild to pick up all targets created by FITS scans
-      const finalLookup = buildTargetLookup()
-
-      // Resolve any accumulators still missing a targetId
-      for (const [normalizedName, acc] of targetMap) {
-        if (acc.targetId) continue
-        const matched = finalLookup.get(normalizedName)
-        if (matched) {
-          acc.targetId = matched.id
-        } else if (isAstronomicalName(acc.targetName)) {
-          const id = ulid()
-          const now = new Date().toISOString()
-          sqlite.prepare(`
-            INSERT OR IGNORE INTO targets (id, canonical_name, object_type, workflow_stage, is_custom, created_at, updated_at)
-            VALUES (?, ?, 'unknown', 'not_observed', 0, ?, ?)
-          `).run(id, normalizeCatalogName(acc.targetName), now, now)
-          const created = sqlite.prepare('SELECT id, canonical_name, workflow_stage FROM targets WHERE canonical_name = ?').get(normalizeCatalogName(acc.targetName)) as TargetLookup | undefined
-          if (created) {
-            acc.targetId = created.id
-            result.created++
-          }
-        }
-      }
-
-      scanState.totalTargetsFound = targetMap.size
-
-      for (const [, acc] of targetMap) {
-        if (!acc.targetId) continue
-
-        const target = sqlite.prepare('SELECT id, canonical_name, workflow_stage FROM targets WHERE id = ?').get(acc.targetId) as TargetLookup | undefined
-        if (!target) continue
-
-        const rawFiles = acc.rawDiscovery?.totalFiles ?? 0
-        const stackedFiles = acc.stackedDiscovery?.totalFiles ?? 0
-        const tifFiles = acc.tifDiscovery?.totalFiles ?? 0
-        const imageFiles = acc.imagesDiscovery?.totalFiles ?? 0
-        const suggested = suggestStage(rawFiles, stackedFiles, tifFiles, imageFiles)
-
-        const rawPath = acc.rawDiscovery?.folderPath ?? null
-        const stackedPath = acc.stackedDiscovery?.folderPath ?? null
-        const tifPath = acc.tifDiscovery?.folderPath ?? null
-        const imagesPath = acc.imagesDiscovery?.folderPath ?? null
-
-        persistTargetHomeData(
-          target.id, rawFiles, stackedFiles, tifFiles, imageFiles,
-          rawPath, stackedPath, tifPath, imagesPath, suggested
-        )
-
-        if (acc.rawDiscovery) persistTargetSubfolders(target.id, 'raw', acc.rawDiscovery.subfolders)
-        if (acc.stackedDiscovery) persistTargetSubfolders(target.id, 'stacked', acc.stackedDiscovery.subfolders)
-        if (acc.tifDiscovery) persistTargetSubfolders(target.id, 'tif', acc.tifDiscovery.subfolders)
-        if (acc.imagesDiscovery) persistTargetSubfolders(target.id, 'images', acc.imagesDiscovery.subfolders)
-
-        if (rawPath) {
-          sqlite.prepare('UPDATE targets SET folder_path = ? WHERE id = ?').run(rawPath, target.id)
-        }
-
-        let thumbnailPath: string | null = null
-        if (imagesPath) thumbnailPath = findFirstImage(imagesPath)
-        if (!thumbnailPath && tifPath) thumbnailPath = findFirstImage(tifPath)
-        if (thumbnailPath) {
-          sqlite.prepare('UPDATE targets SET thumbnail_path = ? WHERE id = ?').run(thumbnailPath, target.id)
-        }
-
-        const currentOrder = STAGE_ORDER[target.workflow_stage] ?? 0
-        const suggestedOrder = STAGE_ORDER[suggested] ?? 0
-        if (suggestedOrder > currentOrder) {
-          advanceStage(target.id, suggested, 'Auto-advanced by home folder scan')
-          result.advanced++
-        }
-
-        const entry: HomeFolderTarget = {
-          targetName: target.canonical_name,
-          targetId: target.id,
-          rawFiles,
-          stackedFiles,
-          tifFiles,
-          imageFiles,
-          rawSubfolders: acc.rawDiscovery?.subfolders ?? [],
-          stackedSubfolders: acc.stackedDiscovery?.subfolders ?? [],
-          tifSubfolders: acc.tifDiscovery?.subfolders ?? [],
-          imageSubfolders: acc.imagesDiscovery?.subfolders ?? [],
-          rawPath,
-          stackedPath,
-          tifPath,
-          imagesPath,
-          currentStage: target.workflow_stage,
-          suggestedStage: suggested,
-          thumbnailPath
-        }
-        result.targets.push(entry)
-      }
-
-      const processedTargetIds = result.targets.map(t => t.targetId).filter((id): id is string => !!id)
-      syncTargetsToCollections(processedTargetIds)
-
-      sqlite.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('last_library_scan', datetime('now'))").run()
-
-      scanState.status = 'done'
-      scanState.result = result
-    } catch (err) {
-      scanState.status = 'error'
-      scanState.error = err instanceof Error ? err.message : String(err)
     }
   }
 
-  // Phase 1: RAW — yield between phases so IPC polls can read progress
-  setImmediate(() => {
-    try {
-      scanState.phases[0].status = 'discovering'
-      let targetLookup = buildTargetLookup()
-      const rawDiscoveries = discoverTargetFolders(rawDir, FITS_EXTENSIONS, targetLookup)
-      scanState.phases[0].foldersFound = rawDiscoveries.length
+  scanState.totalTargetsFound = targetMap.size
+  const finishing = { done: 0, of: targetMap.size }
+  scanState.finishing = finishing
 
-      scanState.phases[0].status = 'scanning_fits'
-      if (fs.existsSync(rawDir)) {
-        try {
-          startFolderScan(rawDir)
-        } catch (err) {
-          console.error('FITS scan of raw folder failed:', err)
-        }
-      }
+  for (const [, acc] of targetMap) {
+    await pacer.checkpoint()
+    finishing.done++
+    if (!acc.targetId) continue
 
-      targetLookup = buildTargetLookup()
-      mergeDiscoveries(rawDiscoveries, targetLookup, 'rawDiscovery')
-      scanState.phases[0].status = 'complete'
-      scanState.currentPhaseIndex = 1
+    const target = sqlite.prepare('SELECT id, canonical_name, workflow_stage FROM targets WHERE id = ?').get(acc.targetId) as TargetLookup | undefined
+    if (!target) continue
 
-      // Phase 2: STACKED
-      setImmediate(() => {
-        try {
-          scanState.phases[1].status = 'discovering'
-          const stackedDiscoveries = discoverTargetFolders(stackedDir, FITS_EXTENSIONS, targetLookup)
-          scanState.phases[1].foldersFound = stackedDiscoveries.length
+    const rawFiles = acc.rawDiscovery?.totalFiles ?? 0
+    const stackedFiles = acc.stackedDiscovery?.totalFiles ?? 0
+    const tifFiles = acc.tifDiscovery?.totalFiles ?? 0
+    const imageFiles = acc.imagesDiscovery?.totalFiles ?? 0
+    const suggested = suggestStage(rawFiles, stackedFiles, tifFiles, imageFiles)
 
-          scanState.phases[1].status = 'scanning_fits'
-          if (fs.existsSync(stackedDir)) {
-            try {
-              startFolderScan(stackedDir)
-            } catch (err) {
-              console.error('FITS scan of stacked folder failed:', err)
-            }
-          }
+    const rawPath = acc.rawDiscovery?.folderPath ?? null
+    const stackedPath = acc.stackedDiscovery?.folderPath ?? null
+    const tifPath = acc.tifDiscovery?.folderPath ?? null
+    const imagesPath = acc.imagesDiscovery?.folderPath ?? null
 
-          targetLookup = buildTargetLookup()
-          mergeDiscoveries(stackedDiscoveries, targetLookup, 'stackedDiscovery')
-          scanState.phases[1].status = 'complete'
-          scanState.currentPhaseIndex = 2
+    let thumbnailPath: string | null = null
+    if (imagesPath) thumbnailPath = await findFirstImage(imagesPath, pacer)
+    if (!thumbnailPath && tifPath) thumbnailPath = await findFirstImage(tifPath, pacer)
 
-          // Phase 3: TIF
-          setImmediate(() => {
-            try {
-              scanState.phases[2].status = 'discovering'
-              const tifDiscoveries = discoverTargetFolders(tifDir, TIF_EXTENSIONS, targetLookup)
-              scanState.phases[2].foldersFound = tifDiscoveries.length
-              mergeDiscoveries(tifDiscoveries, targetLookup, 'tifDiscovery')
-              scanState.phases[2].status = 'complete'
-              scanState.currentPhaseIndex = 3
+    persistTargetHomeData(
+      target.id, rawFiles, stackedFiles, tifFiles, imageFiles,
+      rawPath, stackedPath, tifPath, imagesPath, suggested
+    )
 
-              // Phase 4: IMAGES
-              setImmediate(() => {
-                try {
-                  scanState.phases[3].status = 'discovering'
-                  const imageDiscoveries = discoverTargetFolders(imagesDir, IMAGE_EXTENSIONS, targetLookup)
-                  scanState.phases[3].foldersFound = imageDiscoveries.length
-                  mergeDiscoveries(imageDiscoveries, targetLookup, 'imagesDiscovery')
-                  scanState.phases[3].status = 'complete'
+    if (acc.rawDiscovery) persistTargetSubfolders(target.id, 'raw', acc.rawDiscovery.subfolders)
+    if (acc.stackedDiscovery) persistTargetSubfolders(target.id, 'stacked', acc.stackedDiscovery.subfolders)
+    if (acc.tifDiscovery) persistTargetSubfolders(target.id, 'tif', acc.tifDiscovery.subfolders)
+    if (acc.imagesDiscovery) persistTargetSubfolders(target.id, 'images', acc.imagesDiscovery.subfolders)
 
-                  // Finalize
-                  setImmediate(() => finalizeResults())
-                } catch (err) {
-                  scanState.status = 'error'
-                  scanState.error = err instanceof Error ? err.message : String(err)
-                }
-              })
-            } catch (err) {
-              scanState.status = 'error'
-              scanState.error = err instanceof Error ? err.message : String(err)
-            }
-          })
-        } catch (err) {
-          scanState.status = 'error'
-          scanState.error = err instanceof Error ? err.message : String(err)
-        }
-      })
-    } catch (err) {
-      scanState.status = 'error'
-      scanState.error = err instanceof Error ? err.message : String(err)
+    if (rawPath) {
+      sqlite.prepare('UPDATE targets SET folder_path = ? WHERE id = ?').run(rawPath, target.id)
     }
-  })
 
-  return { started: true }
+    if (thumbnailPath) {
+      sqlite.prepare('UPDATE targets SET thumbnail_path = ? WHERE id = ?').run(thumbnailPath, target.id)
+    }
+
+    const currentOrder = STAGE_ORDER[target.workflow_stage] ?? 0
+    const suggestedOrder = STAGE_ORDER[suggested] ?? 0
+    if (suggestedOrder > currentOrder) {
+      advanceStage(target.id, suggested, 'Auto-advanced by home folder scan')
+      result.advanced++
+    }
+
+    const entry: HomeFolderTarget = {
+      targetName: target.canonical_name,
+      targetId: target.id,
+      rawFiles,
+      stackedFiles,
+      tifFiles,
+      imageFiles,
+      rawSubfolders: acc.rawDiscovery?.subfolders ?? [],
+      stackedSubfolders: acc.stackedDiscovery?.subfolders ?? [],
+      tifSubfolders: acc.tifDiscovery?.subfolders ?? [],
+      imageSubfolders: acc.imagesDiscovery?.subfolders ?? [],
+      rawPath,
+      stackedPath,
+      tifPath,
+      imagesPath,
+      currentStage: target.workflow_stage,
+      suggestedStage: suggested,
+      thumbnailPath
+    }
+    result.targets.push(entry)
+  }
+
+  const processedTargetIds = result.targets.map(t => t.targetId).filter((id): id is string => !!id)
+  syncTargetsToCollections(processedTargetIds)
+
+  sqlite.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('last_library_scan', datetime('now'))").run()
+  // Which folder the scan was of, so a new home folder reads as not yet scanned.
+  sqlite.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('last_library_scan_folder', ?)").run(homePath)
+
+  return result
 }
 
 export function getHomeScanProgress(): HomeScanProgress {
-  return { ...scanState, phases: scanState.phases.map(p => ({ ...p })) }
+  return {
+    ...scanState,
+    phases: scanState.phases.map(p => ({ ...p })),
+    files: scanState.files && { ...scanState.files },
+    finishing: scanState.finishing && { ...scanState.finishing }
+  }
 }
 
 interface HomeDataRow {
@@ -673,43 +721,4 @@ export function getTargetImages(targetId: string): Array<{ path: string; data: s
       return null
     }
   }).filter((x): x is { path: string; data: string; mime: string } => x !== null)
-}
-
-export function prepForSiril(targetFolderPath: string): { moved: number; created: string[]; skipped: boolean } {
-  const created: string[] = []
-
-  const lightsDir = path.join(targetFolderPath, 'lights')
-  if (fs.existsSync(lightsDir)) {
-    return { moved: 0, created: [], skipped: true }
-  }
-
-  let entries: fs.Dirent[]
-  try {
-    entries = fs.readdirSync(targetFolderPath, { withFileTypes: true })
-  } catch {
-    return { moved: 0, created, skipped: false }
-  }
-
-  const fitsFiles = entries.filter(e =>
-    e.isFile() && FITS_EXTENSIONS.has(path.extname(e.name).toLowerCase())
-  )
-
-  const darksDir = path.join(targetFolderPath, 'darks')
-  const biasesDir = path.join(targetFolderPath, 'biases')
-  const flatsDir = path.join(targetFolderPath, 'flats')
-
-  for (const dir of [lightsDir, darksDir, biasesDir, flatsDir]) {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true })
-      created.push(path.basename(dir))
-    }
-  }
-
-  for (const file of fitsFiles) {
-    const src = path.join(targetFolderPath, file.name)
-    const dest = path.join(lightsDir, file.name)
-    fs.renameSync(src, dest)
-  }
-
-  return { moved: fitsFiles.length, created, skipped: false }
 }

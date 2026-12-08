@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { PageContainer } from '../components/common/PageContainer'
+import { Card, EmptyState } from '../components/common/Card'
 import { ScanHistory } from '../components/fits/ScanHistory'
 import { AggregateView } from '../components/fits/AggregateView'
 import { FileTable } from '../components/fits/FileTable'
@@ -8,6 +9,7 @@ import { TargetSummaries } from '../components/fits/TargetSummaries'
 import { SessionGenerator } from '../components/fits/SessionGenerator'
 import { invoke } from '../hooks/useIPC'
 import type { FitsScanSummary, FitsScanAggregates, FitsLinkingStatus } from '@shared/types'
+import { Loading, Button } from '../components/ui'
 
 export function FitsAnalyzer(): React.ReactElement {
   const [scans, setScans] = useState<FitsScanSummary[]>([])
@@ -59,23 +61,21 @@ export function FitsAnalyzer(): React.ReactElement {
 
   if (loading) {
     return (
-      <PageContainer title="FITS Analyzer">
-        <div className="text-astro-muted">Loading...</div>
+      <PageContainer>
+        <Loading label="Loading the FITS files" rows={5} />
       </PageContainer>
     )
   }
 
   return (
-    <PageContainer title="FITS Analyzer" subtitle="Browse and analyze FITS file metadata">
+    <PageContainer>
       <div className="space-y-4">
         {scans.length === 0 && (
-          <div className="bg-astro-surface border border-astro-border rounded-lg p-6 max-w-lg">
-            <p className="text-sm text-astro-muted">
-              No FITS scans found. Run a library scan from the{' '}
-              <a href="#/library" className="text-astro-accent hover:underline">Library</a>{' '}
-              page to analyze your FITS data.
-            </p>
-          </div>
+          <Card title="FITS scans" className="max-w-lg">
+            <EmptyState action={<a href="#/library" className="text-xs text-astro-accent hover:underline">Open Library</a>}>
+              No FITS files scanned yet. Scan your library to read their headers.
+            </EmptyState>
+          </Card>
         )}
 
         <ScanHistory
@@ -88,18 +88,18 @@ export function FitsAnalyzer(): React.ReactElement {
         {selectedScanId && aggregates && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <button
+              <Button
+                variant="primary"
                 onClick={handleLinkToTargets}
-                disabled={linking}
-                className="px-4 py-2 bg-astro-accent text-white rounded hover:bg-astro-accent/80 disabled:opacity-50 text-sm transition-colors"
+                busy={linking}
               >
-                {linking ? 'Linking...' : 'Link to Targets'}
-              </button>
+                {linking ? 'Linking…' : 'Link to targets'}
+              </Button>
               <button
                 onClick={() => setShowSessionGenerator(!showSessionGenerator)}
                 className="px-4 py-2 border border-astro-border text-astro-text text-sm rounded hover:bg-astro-bg transition-colors"
               >
-                {showSessionGenerator ? 'Hide Session Generator' : 'Generate Sessions'}
+                {showSessionGenerator ? 'Hide session generator' : 'Generate sessions'}
               </button>
               {linkingStatus && (
                 <span className="text-sm text-astro-muted">

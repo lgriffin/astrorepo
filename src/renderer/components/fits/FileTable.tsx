@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react'
+import { Button } from '../ui'
 import { invoke } from '../../hooks/useIPC'
 import { formatSize } from '../../utils/format'
 import type { FitsFileSummary } from '@shared/types'
+import { pressable } from '../ui/pressable'
 
 interface FileTableProps {
   scanId: string
@@ -72,6 +74,15 @@ export function FileTable({ scanId, onSelectFile, selectedFileId, showQuality = 
     setPage(0)
   }
 
+  // A sortable column's heading is a button, so the keyboard sorts too; aria-sort says how it is sorted (U4).
+  const sortHeader = (col: SortCol, label: string): React.ReactElement => (
+    <th key={col} className="px-4 py-2" aria-sort={sortBy === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button type="button" onClick={() => handleSort(col)} className="rounded hover:text-astro-text">
+        {label}{sortIndicator(col)}
+      </button>
+    </th>
+  )
+
   function sortIndicator(col: SortCol): string {
     if (sortBy !== col) return ''
     return sortDir === 'asc' ? ' ↑' : ' ↓'
@@ -94,27 +105,27 @@ export function FileTable({ scanId, onSelectFile, selectedFileId, showQuality = 
       <div className="px-4 py-3 border-b border-astro-border flex flex-wrap gap-2 items-center">
         <span className="text-sm text-astro-muted">{total} files</span>
         {showQuality && (
-          <button
+          <Button
+            variant="primary"
             onClick={handleAnalyzeAll}
-            disabled={analyzingAll}
-            className="text-sm px-3 py-1 rounded bg-astro-accent text-white hover:bg-astro-accent/80 disabled:opacity-50 transition-colors"
+            busy={analyzingAll}
           >
-            {analyzingAll ? 'Analyzing...' : 'Analyze Quality'}
-          </button>
+            {analyzingAll ? 'Measuring…' : 'Measure quality'}
+          </Button>
         )}
-        <select value={filterFolder} onChange={e => { setFilterFolder(e.target.value); setPage(0) }} className="bg-astro-bg border border-astro-border rounded px-2 py-1 text-sm text-astro-text">
+        <select aria-label="Folder" value={filterFolder} onChange={e => { setFilterFolder(e.target.value); setPage(0) }} className="bg-astro-bg border border-astro-border rounded px-2 py-1 text-sm text-astro-text">
           <option value="">All folders</option>
           {folders.map(f => <option key={f} value={f}>{f}</option>)}
         </select>
-        <select value={filterObj} onChange={e => { setFilterObj(e.target.value); setPage(0) }} className="bg-astro-bg border border-astro-border rounded px-2 py-1 text-sm text-astro-text">
+        <select aria-label="Object" value={filterObj} onChange={e => { setFilterObj(e.target.value); setPage(0) }} className="bg-astro-bg border border-astro-border rounded px-2 py-1 text-sm text-astro-text">
           <option value="">All objects</option>
           {objects.map(o => <option key={o} value={o}>{o}</option>)}
         </select>
-        <select value={filterType} onChange={e => { setFilterType(e.target.value); setPage(0) }} className="bg-astro-bg border border-astro-border rounded px-2 py-1 text-sm text-astro-text">
+        <select aria-label="Frame type" value={filterType} onChange={e => { setFilterType(e.target.value); setPage(0) }} className="bg-astro-bg border border-astro-border rounded px-2 py-1 text-sm text-astro-text">
           <option value="">All types</option>
           {types.map(t => <option key={t} value={t}>{t}</option>)}
         </select>
-        <select value={filterFilter} onChange={e => { setFilterFilter(e.target.value); setPage(0) }} className="bg-astro-bg border border-astro-border rounded px-2 py-1 text-sm text-astro-text">
+        <select aria-label="Filter" value={filterFilter} onChange={e => { setFilterFilter(e.target.value); setPage(0) }} className="bg-astro-bg border border-astro-border rounded px-2 py-1 text-sm text-astro-text">
           <option value="">All filters</option>
           {filters.map(f => <option key={f} value={f}>{f}</option>)}
         </select>
@@ -123,23 +134,23 @@ export function FileTable({ scanId, onSelectFile, selectedFileId, showQuality = 
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs text-astro-muted uppercase tracking-wider border-b border-astro-border">
-              <th className="px-4 py-2 cursor-pointer hover:text-astro-text" onClick={() => handleSort('file_name')}>File{sortIndicator('file_name')}</th>
-              <th className="px-4 py-2 cursor-pointer hover:text-astro-text" onClick={() => handleSort('folder_name')}>Folder{sortIndicator('folder_name')}</th>
-              <th className="px-4 py-2 cursor-pointer hover:text-astro-text" onClick={() => handleSort('object_name')}>Object{sortIndicator('object_name')}</th>
+            <tr className="text-left text-xs text-astro-muted border-b border-astro-border font-condensed">
+              {sortHeader('file_name', 'File')}
+              {sortHeader('folder_name', 'Folder')}
+              {sortHeader('object_name', 'Object')}
               <th className="px-4 py-2">Target</th>
-              <th className="px-4 py-2 cursor-pointer hover:text-astro-text" onClick={() => handleSort('filter')}>Filter{sortIndicator('filter')}</th>
-              <th className="px-4 py-2 cursor-pointer hover:text-astro-text" onClick={() => handleSort('exposure_sec')}>Exp{sortIndicator('exposure_sec')}</th>
-              <th className="px-4 py-2 cursor-pointer hover:text-astro-text" onClick={() => handleSort('date_obs')}>Date{sortIndicator('date_obs')}</th>
+              {sortHeader('filter', 'Filter')}
+              {sortHeader('exposure_sec', 'Exp')}
+              {sortHeader('date_obs', 'Date')}
               <th className="px-4 py-2">Type</th>
-              <th className="px-4 py-2 cursor-pointer hover:text-astro-text" onClick={() => handleSort('file_size_bytes')}>Size{sortIndicator('file_size_bytes')}</th>
+              {sortHeader('file_size_bytes', 'Size')}
             </tr>
           </thead>
           <tbody className="divide-y divide-astro-border/50">
             {files.map((f) => (
               <tr
                 key={f.id}
-                onClick={() => onSelectFile(f.id)}
+                {...pressable(() => onSelectFile(f.id), { row: true })}
                 className={`cursor-pointer transition-colors ${
                   selectedFileId === f.id ? 'bg-astro-accent/10' : 'hover:bg-astro-bg/50'
                 }`}
@@ -149,7 +160,7 @@ export function FileTable({ scanId, onSelectFile, selectedFileId, showQuality = 
                 <td className="px-4 py-2 text-astro-text">{f.objectName ?? '-'}</td>
                 <td className="px-4 py-2">
                   {f.targetName
-                    ? <span className="text-xs px-1.5 py-0.5 rounded bg-green-900/30 text-green-400">{f.targetName}</span>
+                    ? <span className="text-xs px-1.5 py-0.5 rounded bg-astro-success/10 text-astro-success">{f.targetName}</span>
                     : <span className="text-xs px-1.5 py-0.5 rounded bg-astro-bg text-astro-muted">Unlinked</span>
                   }
                 </td>

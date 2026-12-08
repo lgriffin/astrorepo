@@ -1,13 +1,18 @@
 import React, { useState, useEffect } from 'react'
 import { PageContainer } from '../components/common/PageContainer'
+import { EmptyState } from '../components/common/Card'
+import { useNavigate } from 'react-router-dom'
 import { invoke } from '../hooks/useIPC'
+import { messierLink } from '@shared/navigation'
 import type { CollectionWithStats, TargetSummary } from '@shared/types'
+import { Loading } from '../components/ui'
 
 export function Poster(): React.ReactElement {
   const [collections, setCollections] = useState<CollectionWithStats[]>([])
   const [selectedCollection, setSelectedCollection] = useState('')
   const [targets, setTargets] = useState<TargetSummary[]>([])
   const [loading, setLoading] = useState(true)
+  const navigate = useNavigate()
 
   useEffect(() => {
     invoke<{ collections: CollectionWithStats[] }>('collections:list')
@@ -25,9 +30,15 @@ export function Poster(): React.ReactElement {
   }, [selectedCollection])
 
   return (
-    <PageContainer title="Collection Poster" subtitle="Visual grid of collection targets">
+    <PageContainer
+      actions={
+        <button onClick={() => navigate(messierLink())} className="px-3 py-1.5 text-sm rounded bg-astro-accent text-astro-on-accent">
+          View the Messier mosaic
+        </button>
+      }
+    >
       <div className="mb-6">
-        <select
+        <select aria-label="Collection"
           value={selectedCollection}
           onChange={(e) => setSelectedCollection(e.target.value)}
           className="px-3 py-2 bg-astro-surface border border-astro-border rounded-lg text-astro-text focus:outline-none focus:border-astro-accent"
@@ -40,9 +51,9 @@ export function Poster(): React.ReactElement {
       </div>
 
       {loading ? (
-        <div className="text-astro-muted">Loading...</div>
+        <Loading label="Loading the collections" />
       ) : !selectedCollection ? (
-        <div className="text-center py-12 text-astro-muted">Select a collection to generate a poster preview.</div>
+        <EmptyState>Pick a collection above to see its poster.</EmptyState>
       ) : (
         <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12 gap-1">
           {targets.map((t) => {
