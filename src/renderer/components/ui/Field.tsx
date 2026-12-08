@@ -1,7 +1,7 @@
 import React, { useId } from 'react'
 
 const CONTROL =
-  'w-full rounded-md border border-astro-border bg-astro-bg px-3 text-sm text-astro-text transition-colors focus:outline-none focus:border-astro-accent focus:ring-1 focus:ring-astro-accent disabled:opacity-50 aria-[invalid=true]:border-astro-danger'
+  'w-full rounded-md border border-astro-border bg-astro-bg px-3 text-sm text-astro-text transition-colors focus:outline-hidden focus:border-astro-accent focus:ring-1 focus:ring-astro-accent disabled:opacity-50 aria-[invalid=true]:border-astro-danger'
 
 interface FieldProps {
   label: string

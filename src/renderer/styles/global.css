@@ -1,6 +1,26 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+/* The theme tokens, fonts and atlas corners stay in the JS config (specs/041-look-and-feel). */
+@config '../../../tailwind.config.mjs';
+
+/*
+ * Tailwind 4 changed two defaults the app was drawn with: a bare border took gray-200 and buttons
+ * showed a pointer. Kept as they were, so the upgrade changes nothing on screen.
+ */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 body {
   @apply bg-astro-bg text-astro-text font-sans antialiased;

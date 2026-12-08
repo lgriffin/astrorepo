@@ -10,7 +10,7 @@ import { workspaceLink } from '@shared/navigation'
 import type { TargetSummary, TargetGeometryView, WorkspaceDrawingView, WorkspaceGridInput, WorkspaceSaveView, WorkspaceSummaryView } from '@shared/types'
 import { Loading } from '../components/ui'
 
-const input = 'px-2 py-1 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-none focus:border-astro-accent'
+const input = 'px-2 py-1 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-hidden focus:border-astro-accent'
 const button = 'px-3 py-1.5 text-xs bg-astro-accent/10 text-astro-accent border border-astro-accent/30 rounded hover:bg-astro-accent/20 transition-colors disabled:opacity-50'
 
 /** A Seestar-sized 2 × 2 over M 31 to start from; the editor changes everything. */

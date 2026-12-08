@@ -198,7 +198,7 @@ function TargetSearchSelect({ selected, onAdd, onRemove }: {
           onFocus={() => setShowDropdown(true)}
           onBlur={() => setTimeout(() => setShowDropdown(false), 200)}
           placeholder="Search targets to add..."
-          className="w-full px-3 py-2 bg-astro-bg border border-astro-border rounded text-astro-text text-sm focus:outline-none focus:border-astro-accent"
+          className="w-full px-3 py-2 bg-astro-bg border border-astro-border rounded text-astro-text text-sm focus:outline-hidden focus:border-astro-accent"
         />
         {showDropdown && results.length > 0 && (
           <div className="absolute top-full left-0 right-0 mt-1 bg-astro-surface border border-astro-border rounded-lg shadow-xl max-h-48 overflow-y-auto z-10">
@@ -280,7 +280,7 @@ function FormField({ label, value, onChange, type = 'text', placeholder, require
   label: string; value: string; onChange: (v: string) => void
   type?: string; placeholder?: string; required?: boolean; multiline?: boolean
 }): React.ReactElement {
-  const cls = "w-full px-3 py-2 bg-astro-bg border border-astro-border rounded text-astro-text text-sm focus:outline-none focus:border-astro-accent"
+  const cls = "w-full px-3 py-2 bg-astro-bg border border-astro-border rounded text-astro-text text-sm focus:outline-hidden focus:border-astro-accent"
   return (
     <label className="block">
       <span className="text-xs text-astro-muted mb-1 block">{label}</span>
@@ -302,7 +302,7 @@ function FormSelect({ label, value, onChange, options }: {
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full px-3 py-2 bg-astro-bg border border-astro-border rounded text-astro-text text-sm focus:outline-none focus:border-astro-accent"
+        className="w-full px-3 py-2 bg-astro-bg border border-astro-border rounded text-astro-text text-sm focus:outline-hidden focus:border-astro-accent"
       >
         <option value="">—</option>
         {options.map((o) => <option key={o} value={o}>{o}</option>)}

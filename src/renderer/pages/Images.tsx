@@ -123,7 +123,7 @@ export function Images(): React.ReactElement {
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="Search by file or object, such as M31 or Orion"
-              className="flex-1 min-w-[16rem] bg-astro-surface border border-astro-border rounded px-3 py-1.5 text-sm text-astro-text placeholder:text-astro-muted focus:outline-none focus:border-astro-accent"
+              className="flex-1 min-w-[16rem] bg-astro-surface border border-astro-border rounded px-3 py-1.5 text-sm text-astro-text placeholder:text-astro-muted focus:outline-hidden focus:border-astro-accent"
             />
             <select
               value={sort}

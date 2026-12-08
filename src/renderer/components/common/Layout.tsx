@@ -44,7 +44,7 @@ export function Layout({ children }: LayoutProps): React.ReactElement {
       <Sidebar onSearch={() => setPalette(true)} onShortcuts={() => setShortcuts(true)} />
       <div className="flex flex-1 min-w-0 flex-col">
         <SampleBanner />
-        <main id="main" tabIndex={-1} className="flex-1 overflow-y-auto focus:outline-none focus-visible:outline-none">{children}</main>
+        <main id="main" tabIndex={-1} className="flex-1 overflow-y-auto focus:outline-hidden focus-visible:outline-hidden">{children}</main>
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       {shortcuts && !palette && <ShortcutsSheet onClose={() => setShortcuts(false)} />}
