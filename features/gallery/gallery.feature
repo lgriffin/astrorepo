@@ -1,6 +1,7 @@
 Feature: A gallery of my finished pictures
-  I keep my finished PNGs in the images folder. I want to browse them like any gallery, and for
-  each one see what the object is, named from the file, with links to explore my data on it.
+  I keep my finished PNGs in the images folder and my Seestar stacks as TIFFs in the TIF folder. I
+  want to browse them like any gallery, and for each one see what the object is, named from the
+  file, with links to explore my data on it.
 
   Background:
     Given the catalogue holds M31 "Andromeda Galaxy", a galaxy in Andromeda at 0.7122 h and +41.27°, magnitude 3.4, 178′ across
@@ -42,4 +43,11 @@ Feature: A gallery of my finished pictures
   Scenario: The window cannot read a file outside the images folder
     Given the images folder holds "M31.png"
     When I open the gallery and the window asks for "C:/Users/leigh/secrets.png"
-    Then the request is refused because "That picture is not in the images folder any more."
+    Then the request is refused because "That picture is not in the images or TIF folder any more."
+
+  @GAL-014
+  Scenario: Stacks saved as TIFF in the TIF folder join the gallery
+    Given the images folder holds "M31.png"
+    And the TIF folder holds "M42.tif"
+    When I open the gallery and pick "M42.tif"
+    Then the side panel shows "Orion Nebula", read from the file name

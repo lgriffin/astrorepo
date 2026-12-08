@@ -1,10 +1,10 @@
 import type { NamedObject } from '@astro/domain'
 
-/** A finished picture under the gallery's root, as the folder lists it. */
+/** A finished picture under one of the gallery's roots, as the folder lists it. */
 export interface PictureFile {
   path: string
   name: string
-  /** The folders between the root and the file, outermost first; empty for a file in the root itself. */
+  /** The folders between its root and the file, outermost first; empty for a file in the root itself. */
   folders: string[]
   sizeBytes: number
   modifiedAt: Date | null
@@ -21,19 +21,27 @@ export interface Picture {
 }
 
 /**
- * Driven port: the finished pictures in the images folder of the home folder (spec 031). Lists and
- * reads; never writes, renames or moves a file (NFR-021).
+ * Driven port: the finished pictures in the images and TIF folders of the home folder (spec 031,
+ * GAL-014). Lists and reads; never writes, renames or moves a file (NFR-021).
  */
 export interface PictureFolder {
-  /** The images folder of the home folder, or null when no home folder is set or it has none. */
-  root(): Promise<string | null>
-  /** Every PNG and JPEG under the root and its folders, hidden and linked folders left out. Empty without a root. */
+  /** The images folder of the home folder, then its TIF folder, those it has; empty when no home folder is set or it has neither. */
+  roots(): Promise<string[]>
+  /** Every PNG, JPEG and TIFF under the roots and their folders, hidden and linked folders left out. Empty without a root. */
   list(): Promise<PictureFile[]>
   /**
    * A picture shrunk to at most `maxWidth` pixels wide when the reader can shrink it, else its own
    * bytes. Throws with a reason the user can act on when it cannot be read.
    */
   read(path: string, maxWidth: number): Promise<Picture>
+}
+
+/**
+ * Driven port: whether a TIFF's pixels look linear (GAL-015), worked out once per file and kept
+ * until its size or modified time changes. Null when the file cannot be read.
+ */
+export interface PictureTones {
+  linear(file: PictureFile): Promise<boolean | null>
 }
 
 /** What the catalogue and the index know about one object, for the gallery's side panel. */

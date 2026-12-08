@@ -150,6 +150,7 @@ import { SqliteObjectCatalogue } from './adapters/sqlite-object-catalogue'
 import { FileCatalogueSeeds, SqliteCatalogueStore } from './adapters/catalogues'
 import { rebuildFtsIndex } from './db/fts'
 import { ulid } from 'ulid'
+import { SqlitePictureTones } from './adapters/sqlite-picture-tones'
 import { WeatherServiceSource, publicWeatherSource } from './adapters/http-weather'
 import { SqliteWeatherSettings } from './adapters/sqlite-weather-settings'
 import { SqliteCompanionStore } from './adapters/sqlite-companion-store'
@@ -587,22 +588,25 @@ export type Core = ReturnType<typeof composeCore>
 let pictureShrinker: PictureShrinker | null = null
 
 /** The gallery last composed, kept so a thumbnail is checked against the last listing without walking the folder again. */
-let pictureGallery: { db: Database.Database; shrinker: PictureShrinker | null; gallery: PictureGallery } | null = null
+let pictureGallery: { db: Database.Database; shrinker: PictureShrinker | null; pixels: NodeImagePixels; gallery: PictureGallery } | null = null
 
 /** Shrinks gallery pictures with this from now on. The app calls this at start; tests send pictures whole. */
 export function shrinkPicturesWith(shrink: PictureShrinker): void {
   pictureShrinker = shrink
 }
 
-/** The gallery of finished pictures (spec 031), one per database handle and shrinker. */
+/** The gallery of finished pictures (spec 031), one per database handle, shrinker and pixel reader. */
 export function composePictureGallery(db: Database.Database): PictureGallery {
-  if (pictureGallery?.db !== db || pictureGallery.shrinker !== pictureShrinker) {
+  if (pictureGallery?.db !== db || pictureGallery.shrinker !== pictureShrinker || pictureGallery.pixels !== imagePixels) {
+    const pixels = imagePixels
     const made = makePictureGallery({
       folder: new NodePictureFolder(settingReader(db), pictureShrinker),
       catalogue: new SqliteObjectCatalogue(db),
-      planning: new SqlitePlanningSettings(db)
+      planning: new SqlitePlanningSettings(db),
+      // A TIFF's kind is judged on the inspect worker and kept in the index (GAL-015).
+      tones: new SqlitePictureTones(db, path => pixels.tones(path), systemClock)
     })
-    pictureGallery = { db, shrinker: pictureShrinker, gallery: made }
+    pictureGallery = { db, shrinker: pictureShrinker, pixels, gallery: made }
   }
   return pictureGallery.gallery
 }
