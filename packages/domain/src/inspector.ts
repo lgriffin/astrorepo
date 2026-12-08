@@ -432,9 +432,40 @@ export function applyStretch(v: number, s: Stretch): number {
 /**
  * How a preview maps pixel values to grey levels: `auto` stretches each channel on its own, for
  * linear data; `linear` maps black to 0 and the ceiling to 255 in every channel alike, for an image
- * already stretched and coloured (a finished image, specs/032-messier-mosaic).
+ * already stretched and coloured (a finished image, specs/032-messier-mosaic); `when-linear` picks
+ * `auto` for an image that looks linear and `linear` for one that does not (GAL-014).
  */
-export type PreviewStretch = 'auto' | 'linear'
+export type PreviewStretch = 'auto' | 'linear' | 'when-linear'
+
+/**
+ * The share of the range under which nearly all of a linear image lies. Unstretched stacks keep 99%
+ * of their pixels in the bottom few percent (Seestar's TIFF stacks: at most 0.064); a finished
+ * picture spreads its subject over the midtones (0.4 and up), even with a dark sky.
+ */
+export const LINEAR_P99 = 0.1
+
+/**
+ * Whether a whole image looks unstretched (GAL-015): its display planes against the range
+ * `previewImage` stretches over, from its black to its ceiling, or its brightest value when the
+ * file states no ceiling.
+ */
+export function imageLooksLinear(image: RasterImage): boolean {
+  const planes = displayPlanes(image).planes
+  let max = -Infinity
+  for (const plane of planes) for (let i = 0; i < plane.length; i++) if (plane[i] > max) max = plane[i]
+  const high = ceilingOf(image.saturation, max) ?? (max > image.black ? max : image.black + 1)
+  return looksLinear(planes, { low: image.black, high })
+}
+
+/** Whether an image looks unstretched: in every channel, 99% of the pixels lie under LINEAR_P99 of the range. */
+export function looksLinear(planes: ArrayLike<number>[], range: { low: number; high: number }): boolean {
+  const span = range.high - range.low || 1
+  return planes.every(plane => {
+    const sorted = sortedFinite(plane)
+    if (sorted.length === 0) return true
+    return (sorted[Math.floor(0.99 * (sorted.length - 1))] - range.low) / span < LINEAR_P99
+  })
+}
 
 /**
  * A small preview of an image or one of its channels, at most `maxWidth` pixels wide, its first
@@ -450,10 +481,13 @@ export function previewImage(image: RasterImage, options: { maxWidth?: number; c
   const { width, height } = small[0]
   const channels = small.length === 3 ? 3 : 1
   const data = new Uint8Array(width * height * channels)
-  if (options.stretch === 'linear') {
-    let max = -Infinity
-    for (const plane of small.slice(0, channels)) for (let i = 0; i < plane.data.length; i++) if (plane.data[i] > max) max = plane.data[i]
-    const high = ceilingOf(image.saturation, max) ?? (max > image.black ? max : image.black + 1)
+  let max = -Infinity
+  for (const plane of small.slice(0, channels)) for (let i = 0; i < plane.data.length; i++) if (plane.data[i] > max) max = plane.data[i]
+  const high = ceilingOf(image.saturation, max) ?? (max > image.black ? max : image.black + 1)
+  const stretch = options.stretch === 'when-linear'
+    ? (looksLinear(small.slice(0, channels).map(p => p.data), { low: image.black, high }) ? 'auto' : 'linear')
+    : options.stretch
+  if (stretch === 'linear') {
     const span = high - image.black || 1
     small.slice(0, channels).forEach((plane, c) => {
       for (let i = 0; i < plane.data.length; i++) data[i * channels + c] = Math.round(Math.min(1, Math.max(0, (plane.data[i] - image.black) / span)) * 255)
@@ -461,11 +495,11 @@ export function previewImage(image: RasterImage, options: { maxWidth?: number; c
     return { width, height, channels, data, scale: 1 / (factor * shown.bin), sourceWidth: image.width, sourceHeight: image.height }
   }
   small.slice(0, channels).forEach((plane, c) => {
-    let max = -Infinity
-    for (let i = 0; i < plane.data.length; i++) if (plane.data[i] > max) max = plane.data[i]
-    const ceiling = ceilingOf(image.saturation, max)
-    const stretch = autoStretch(plane.data, { low: image.black, high: ceiling ?? (max > image.black ? max : image.black + 1) })
-    for (let i = 0; i < plane.data.length; i++) data[i * channels + c] = applyStretch(plane.data[i], stretch)
+    let top = -Infinity
+    for (let i = 0; i < plane.data.length; i++) if (plane.data[i] > top) top = plane.data[i]
+    const ceiling = ceilingOf(image.saturation, top)
+    const channelStretch = autoStretch(plane.data, { low: image.black, high: ceiling ?? (top > image.black ? top : image.black + 1) })
+    for (let i = 0; i < plane.data.length; i++) data[i * channels + c] = applyStretch(plane.data[i], channelStretch)
   })
   return { width, height, channels, data, scale: 1 / (factor * shown.bin), sourceWidth: image.width, sourceHeight: image.height }
 }

@@ -15,7 +15,7 @@ import { makeCompanionHost, osNetwork } from './http/companion-host'
 import { registerCompanionHandlers } from './ipc/companion-handlers'
 import { getSetting, setSetting } from './services/settings'
 import { nativeThumbnail } from './electron/native-thumbnails'
-import { shrinkPicture } from './electron/picture-shrinker'
+import { pictureShrinker } from './electron/picture-shrinker'
 import createMeasureWorker from './workers/measure-worker?nodeWorker'
 import createInspectWorker from './workers/inspect-worker?nodeWorker'
 import createScanReadWorker from './workers/scan-read-worker?nodeWorker'
@@ -94,7 +94,7 @@ app.whenReady().then(async () => {
   const measurer = measureOnWorkers(() => createMeasureWorker({}))
   const pixels = inspectOnWorkers(() => createInspectWorker({}))
   readScansOnWorkers(() => createScanReadWorker({}))
-  shrinkPicturesWith(shrinkPicture)
+  shrinkPicturesWith(pictureShrinker((file, maxWidth) => pixels.picture(file, { maxWidth })))
   drawNativeThumbnails(nativeThumbnail)
   app.on('will-quit', () => {
     void measurer.dispose()

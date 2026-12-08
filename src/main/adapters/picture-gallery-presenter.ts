@@ -1,6 +1,6 @@
 import path from 'path'
 import type { GalleryEntry, GalleryListing, ObjectPanel, PictureDetails, PictureRead } from '@astro/application'
-import { formatDec, formatRa, MONTH_NAMES, objectTypeLabel } from '@astro/domain'
+import { formatDec, formatRa, MONTH_NAMES, objectTypeLabel, PICTURE_KIND_LABEL } from '@astro/domain'
 import type { GalleryDetailsView, GalleryObjectView, GalleryPictureData, GalleryPictureView, GalleryView } from '@shared/types'
 import { formatBytes } from './discovery-presenter'
 import { formatDuration } from './stacking-suggestion-presenter'
@@ -21,12 +21,14 @@ export function toPictureView(p: GalleryEntry): GalleryPictureView {
     size: formatBytes(p.sizeBytes),
     savedAt: p.modifiedAt?.toISOString() ?? null,
     saved: p.modifiedAt ? savedDay(p.modifiedAt) : null,
-    objects: p.objects.map(o => ({ id: o.objectId, label: o.label, designations: [...o.designations] }))
+    objects: p.objects.map(o => ({ id: o.objectId, label: o.label, designations: [...o.designations] })),
+    kind: p.kind,
+    kindLabel: p.kind ? PICTURE_KIND_LABEL[p.kind] : null
   }
 }
 
 export function toGalleryView(listing: GalleryListing): GalleryView {
-  return { root: listing.root, pictures: listing.pictures.map(toPictureView) }
+  return { roots: [...listing.roots], pictures: listing.pictures.map(toPictureView) }
 }
 
 /** "Highest at midnight in September." (GAL-007) */
