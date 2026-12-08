@@ -4,10 +4,21 @@ import { Card, EmptyState } from '../components/common/Card'
 import { settingsLink } from '@shared/navigation'
 import { invoke } from '../hooks/useIPC'
 import type { HomeScanProgress, HomeScanResult, HomeScanPhaseProgress, ScanFileCounts } from '@shared/types'
+import { discoveryText, elapsedText, fileCountsText, finishingText } from '@shared/home-scan'
 import { Loading, Button } from '../components/ui'
 import { LibraryLayoutCard } from '../components/library/LibraryLayoutCard'
 import { pressable } from '../components/ui/pressable'
-import { timeLeftText } from '@shared/scan-time'
+
+/** The time now, once a second while `running`, so the elapsed time ticks between polls. */
+function useNow(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running])
+  return now
+}
 
 const PHASE_LABELS: Record<string, { title: string; description: string }> = {
   raw: { title: 'Raw', description: 'FITS files from capture sessions' },
@@ -85,15 +96,14 @@ export function Library(): React.ReactElement {
     setScanResult(null)
     setScanProgress({
       status: 'scanning',
-      phases: [
-        { name: 'raw', status: 'pending', foldersFound: 0 },
-        { name: 'stacked', status: 'pending', foldersFound: 0 },
-        { name: 'tif', status: 'pending', foldersFound: 0 },
-        { name: 'images', status: 'pending', foldersFound: 0 },
-      ],
+      phases: (['raw', 'stacked', 'tif', 'images'] as const).map(name => ({
+        name, status: 'pending', foldersFound: 0, foldersSearched: 0, filesCounted: 0, currentFolder: null
+      })),
       currentPhaseIndex: 0,
       totalTargetsFound: 0,
       files: null,
+      startedAt: new Date().toISOString(),
+      finishing: null,
       result: null,
       error: null
     })
@@ -112,6 +122,7 @@ export function Library(): React.ReactElement {
   }, [])
 
   const isScanning = scanProgress?.status === 'scanning' || scanProgress?.status === 'cancelling'
+  const now = useNow(isScanning)
 
   function toggleExpand(targetId: string): void {
     setExpandedTargets(prev => {
@@ -175,6 +186,11 @@ export function Library(): React.ReactElement {
               <div className="w-4 h-4 border-2 border-astro-accent border-t-transparent rounded-full animate-spin" />
               <p className="text-sm text-astro-text font-medium flex-1">
                 {scanProgress.status === 'cancelling' ? 'Stopping the scan...' : 'Scanning home folder...'}
+                {scanProgress.startedAt && (
+                  <span className="ml-2 text-xs font-normal text-astro-muted tabular-nums">
+                    {elapsedText(now - Date.parse(scanProgress.startedAt))}
+                  </span>
+                )}
               </p>
               <button
                 onClick={cancelScan}
@@ -198,14 +214,12 @@ export function Library(): React.ReactElement {
 
             <div className="bg-astro-bg border border-astro-border rounded-lg p-3 space-y-2">
               {scanProgress.phases.map((phase) => (
-                <PhaseRow key={phase.name} phase={phase} files={phase.status === 'scanning_fits' ? scanProgress.files : null} />
+                <PhaseRow key={phase.name} phase={phase} files={phase.status === 'scanning_fits' ? scanProgress.files : null} now={now} />
               ))}
             </div>
 
-            {scanProgress.totalTargetsFound > 0 && (
-              <p className="text-xs text-astro-muted">
-                {scanProgress.totalTargetsFound} targets discovered so far
-              </p>
+            {finishingText(scanProgress) && (
+              <p className="text-xs text-astro-accent tabular-nums">{finishingText(scanProgress)}</p>
             )}
           </div>
         )}
@@ -309,26 +323,11 @@ export function Library(): React.ReactElement {
   )
 }
 
-function fileCountsText(files: ScanFileCounts | null): string {
-  if (!files) return 'Reading FITS metadata...'
-  if (files.filesToRead === 0 && files.filesRead === 0 && files.filesUnchanged === 0) {
-    return files.filesChecked > 0
-      ? `Checking for new or changed files: ${files.filesChecked.toLocaleString()} of ${files.filesFound.toLocaleString()}`
-      : `Finding FITS files: ${files.filesFound.toLocaleString()} so far`
-  }
-  const parts = [`Read ${files.filesRead.toLocaleString()} of ${files.filesToRead.toLocaleString()} new or changed files`]
-  if (files.filesUnchanged > 0) parts.push(`${files.filesUnchanged.toLocaleString()} unchanged`)
-  if (files.quarantined > 0) parts.push(`${files.quarantined.toLocaleString()} unreadable`)
-  const left = timeLeftText(files.secondsLeft)
-  if (left) parts.push(left)
-  return parts.join(', ')
-}
-
-function PhaseRow({ phase, files = null }: { phase: HomeScanPhaseProgress; files?: ScanFileCounts | null }): React.ReactElement {
+function PhaseRow({ phase, files = null, now }: { phase: HomeScanPhaseProgress; files?: ScanFileCounts | null; now?: number }): React.ReactElement {
   const label = PHASE_LABELS[phase.name] ?? { title: phase.name, description: '' }
   const isActive = phase.status === 'discovering' || phase.status === 'scanning_fits'
-  const statusText = phase.status === 'discovering' ? 'Searching for target folders...'
-    : phase.status === 'scanning_fits' ? fileCountsText(files)
+  const statusText = phase.status === 'discovering' ? discoveryText(phase)
+    : phase.status === 'scanning_fits' ? fileCountsText(files, now)
     : phase.status === 'complete' && phase.foldersFound > 0 ? `Done — ${phase.foldersFound} target${phase.foldersFound !== 1 ? 's' : ''} found`
     : phase.status === 'complete' ? 'Done — no targets found'
     : 'Waiting...'
@@ -352,7 +351,7 @@ function PhaseRow({ phase, files = null }: { phase: HomeScanPhaseProgress; files
           </span>
           <span className="text-astro-muted">{label.description}</span>
         </div>
-        <p className={`text-[11px] mt-0.5 ${isActive ? 'text-astro-accent' : 'text-astro-muted'}`}>
+        <p className={`text-[11px] mt-0.5 tabular-nums ${isActive ? 'text-astro-accent' : 'text-astro-muted'}`}>
           {statusText}
         </p>
         {phase.folder && <p className="text-[11px] text-astro-muted truncate" title={phase.folder}>{phase.folder}</p>}

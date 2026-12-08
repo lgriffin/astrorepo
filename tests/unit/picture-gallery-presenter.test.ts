@@ -2,6 +2,8 @@ import path from 'path'
 import { describe, expect, it } from 'vitest'
 import type { GalleryEntry, ObjectPanel, PictureDetails } from '@astro/application'
 import { objectFacts } from '@astro/testkit'
+import { PICTURE_KINDS } from '@astro/domain'
+import { filterByKind, kindChoices } from '../../src/shared/gallery'
 import { bestPlacedText, fromSiteText, savedDay, toDetailsView, toGalleryView, toPictureData } from '../../src/main/adapters/picture-gallery-presenter'
 
 const entry = (overrides: Partial<GalleryEntry> = {}): GalleryEntry => ({
@@ -11,6 +13,7 @@ const entry = (overrides: Partial<GalleryEntry> = {}): GalleryEntry => ({
   sizeBytes: 2.5 * 1024 * 1024,
   modifiedAt: new Date(2026, 9, 1, 20, 0),
   objects: [{ objectId: 't-m42', label: 'M42 · Orion Nebula', designations: ['M42', 'NGC 1976'] }],
+  kind: 'finished',
   ...overrides
 })
 
@@ -48,8 +51,8 @@ const details = (overrides: Partial<PictureDetails> = {}): PictureDetails => ({
 
 describe('picture gallery presenter', () => {
   it('[GAL-001] Given a listing, When shown, Then each picture has its folder, size, day and captions', () => {
-    const view = toGalleryView({ root: '/home/images', pictures: [entry(), entry({ path: '/home/images/a.png', name: 'a.png', folders: [], modifiedAt: null, objects: [] })] })
-    expect(view.root).toBe('/home/images')
+    const view = toGalleryView({ roots: ['/home/images', '/home/TIF'], pictures: [entry(), entry({ path: '/home/images/a.png', name: 'a.png', folders: [], modifiedAt: null, objects: [] })] })
+    expect(view.roots).toEqual(['/home/images', '/home/TIF'])
     expect(view.pictures[0]).toEqual({
       path: entry().path,
       name: 'final.png',
@@ -58,10 +61,37 @@ describe('picture gallery presenter', () => {
       size: '2.5 MB',
       savedAt: new Date(2026, 9, 1, 20, 0).toISOString(),
       saved: '1 Oct 2026',
-      objects: [{ id: 't-m42', label: 'M42 · Orion Nebula', designations: ['M42', 'NGC 1976'] }]
+      objects: [{ id: 't-m42', label: 'M42 · Orion Nebula', designations: ['M42', 'NGC 1976'] }],
+      kind: 'finished',
+      kindLabel: 'Finished picture'
     })
     expect(view.pictures[1]).toMatchObject({ folder: '', saved: null, savedAt: null, objects: [] })
-    expect(toGalleryView({ root: null, pictures: [] })).toEqual({ root: null, pictures: [] })
+    expect(toGalleryView({ roots: [], pictures: [] })).toEqual({ roots: [], pictures: [] })
+  })
+
+  it('[GAL-015] Given TIFFs of each kind and one unreadable, When shown, Then each carries its kind and label, and the unreadable one neither', () => {
+    const view = toGalleryView({
+      roots: ['/home/TIF'],
+      pictures: [entry({ kind: 'linear-stack' }), entry({ kind: 'processed-tiff' }), entry({ kind: null })]
+    })
+    expect(view.pictures.map(p => [p.kind, p.kindLabel])).toEqual([['linear-stack', 'Linear stack'], ['processed-tiff', 'Processed TIFF'], [null, null]])
+  })
+
+  it('[GAL-015] Given the gallery kinds in the window and the domain, When compared, Then they are the same, in the same order', () => {
+    expect(kindChoices([{ kind: 'linear-stack' }, { kind: 'processed-tiff' }, { kind: 'finished' }]).slice(1).map(c => c.id)).toEqual([...PICTURE_KINDS])
+  })
+
+  it('[GAL-015] Given pictures of some kinds, When the filter is offered, Then All comes first with every picture, then each kind present with its count, work still to do first', () => {
+    const pictures = [{ kind: 'finished' as const }, { kind: 'linear-stack' as const }, { kind: 'linear-stack' as const }, { kind: null }]
+    expect(kindChoices(pictures)).toEqual([
+      { id: 'all', label: 'All', count: 4 },
+      { id: 'linear-stack', label: 'Linear stacks', count: 2 },
+      { id: 'finished', label: 'Finished pictures', count: 1 }
+    ])
+    expect(kindChoices([])).toEqual([{ id: 'all', label: 'All', count: 0 }])
+    expect(filterByKind(pictures, 'linear-stack')).toEqual([{ kind: 'linear-stack' }, { kind: 'linear-stack' }])
+    expect(filterByKind(pictures, 'processed-tiff')).toEqual([])
+    expect(filterByKind(pictures, 'all')).toBe(pictures)
   })
 
   it('[GAL-001] Given days across the year, When shown, Then each reads day, short month and year', () => {

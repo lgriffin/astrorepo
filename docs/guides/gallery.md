@@ -7,10 +7,28 @@ described in [Using the cockpit](cockpit.md#inspecting-an-image).
 
 ## Using it
 
-**Gallery → Pictures** shows every PNG and JPEG in the `images` folder of your home folder, and in
-the folders inside it, as a grid of thumbnails, newest first. Search by file or object name, or
-sort by file name or by object. Hidden folders and links are left out (an `images` folder that is
-itself a link is not shown), and nothing in the folder is ever moved or renamed.
+**Gallery → Pictures** shows every PNG, JPEG and TIFF in the `images` and `TIF` folders of your
+home folder (either letter case), and in the folders inside them, as a grid of thumbnails, newest
+first. Search by file or object name, or sort by file name or by object. Hidden folders and links
+are left out (an `images` or `TIF` folder that is itself a link is not shown), and nothing in
+either folder is ever moved or renamed.
+
+TIFFs straight from the Seestar or a stacking tool are linear: drawn as they are, they are nearly
+black. The gallery stretches such a TIFF the way the inspector does (the sky lifted to a quarter
+grey), and shows a TIFF you have already processed with its own tones. It reads uncompressed TIFFs
+of 8 or 16-bit or floating-point samples, as the Seestar, Siril and most stacking tools save them;
+a compressed or tiled TIFF says why it is not shown. A TIFF's large view is 1,024 pixels wide.
+
+To help you pick what to process next, each picture carries a badge saying what it is:
+
+- **Linear stack**: a TIFF still unstretched, as the Seestar or a stacker saved it. It needs
+  processing.
+- **Processed TIFF**: a TIFF already stretched, kept at full depth for more work.
+- **Finished picture**: a PNG or JPEG.
+
+Tabs above the grid show one kind at a time, with how many of each you have. The gallery reads a
+TIFF's pixels to tell the first two apart the first time it sees the file, which takes a moment
+per file on the first visit; it remembers the answer until the file is saved again.
 
 Each picture is captioned with the object it shows, read from its name:
 
@@ -57,9 +75,10 @@ flowchart LR
   C --> DB[(SQLite index)]
 ```
 
-1. **Listing.** `NodePictureFolder` walks `<home>/images` and the folders inside it for PNG and
-   JPEG files, leaving out hidden folders and links, and returns each file's folders, size and
-   date. It never writes, renames or moves a file.
+1. **Listing.** `NodePictureFolder` walks `<home>/images` and `<home>/TIF` (found in any letter
+   case) and the folders inside them for PNG, JPEG and TIFF files, leaving out hidden folders and
+   links, and returns each file's folders under its own root, size and date. It never writes,
+   renames or moves a file.
 2. **Naming.** The catalogue's objects become one lookup (`objectNameIndex`): every designation
    and every common name or alias of at least four letters, the first object to claim a name
    keeping it. `readImageName` reads the file's stem for designations in any spelling
@@ -75,6 +94,10 @@ flowchart LR
    the system's own thumbnailer and cache. Shrunk pictures are kept in memory (64 MB, least
    recently used first), so scrolling back does not decode them again. Where no system thumbnailer
    is available, a picture over 50 MB is not decoded; the viewer says so and offers its folder.
+   A TIFF goes to the inspect worker instead (`picturePath` in `src/main/fits/inspect-image.ts`):
+   `readTiffImage` keeps every nth row and column and reads only those rows, and `previewImage`
+   with `stretch: 'when-linear'` auto-stretches it when `looksLinear` says 99% of every channel
+   lies under a tenth of the range. The desktop app encodes the result as JPEG.
 5. **Links out.** SIMBAD and Wikipedia addresses are built by `referenceUrl` and opened in your
    browser by the main process; the page cannot open an arbitrary address.
 
