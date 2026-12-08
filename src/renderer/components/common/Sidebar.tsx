@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { ListChecks, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
+import { Keyboard, ListChecks, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import { NAV_PLACES, jobsStatus, locate } from '@shared/navigation'
 import { startsAsRail } from '@shared/layout'
 import type { JobsView } from '@shared/types'
 import { invoke } from '../../hooks/useIPC'
 import { PLACE_ICONS } from './nav-icons'
 import { Logo, LogoMark } from '../atlas/Logo'
+import { preloadPage } from '../../routes'
 
 /** The job runner's state, kept in view on every page so a queued run is never out of sight. */
 function JobsFooter({ rail }: { rail: boolean }): React.ReactElement | null {
@@ -74,7 +75,7 @@ function railCached(): boolean {
  * their detail pages is open, a way into the command palette, and the job runner's state. It
  * folds to a rail of icons, remembered on this screen.
  */
-export function Sidebar({ onSearch }: { onSearch: () => void }): React.ReactElement {
+export function Sidebar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: () => void }): React.ReactElement {
   const here = locate(useLocation().pathname)
   const [rail, setRail] = useState(railCached)
 
@@ -119,6 +120,9 @@ export function Sidebar({ onSearch }: { onSearch: () => void }): React.ReactElem
             <NavLink
               key={place.id}
               to={place.pages[0].to}
+              // Its page starts loading as soon as it is pointed at or reached with Tab (EUX-018).
+              onMouseEnter={() => preloadPage(place.pages[0].to)}
+              onFocus={() => preloadPage(place.pages[0].to)}
               title={rail ? place.label : undefined}
               aria-label={rail ? place.label : undefined}
               aria-current={active ? 'page' : undefined}
@@ -135,6 +139,17 @@ export function Sidebar({ onSearch }: { onSearch: () => void }): React.ReactElem
         })}
       </nav>
       <JobsFooter rail={rail} />
+      <button
+        type="button"
+        onClick={onShortcuts}
+        aria-label={rail ? 'Keyboard shortcuts' : undefined}
+        title="Keyboard shortcuts (?)"
+        aria-keyshortcuts="?"
+        className={`${item} ${pad} text-astro-muted hover:text-astro-text`}
+      >
+        <Keyboard aria-hidden className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+        {!rail && <span>Shortcuts</span>}
+      </button>
       <button
         type="button"
         onClick={() => fold(!rail)}

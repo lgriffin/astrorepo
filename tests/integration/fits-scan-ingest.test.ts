@@ -133,11 +133,11 @@ describe('FITS scan ingest', () => {
     const first: ScanFileCounts[] = []
     await startFolderScan(root, { pacer: fast(), onProgress: p => first.push(p) })
     const stepStartedAt = expect.any(Number)
-    expect(first.at(-1)).toEqual({ step: 'linking', stepStartedAt, filesFound: 3, filesChecked: 3, filesToRead: 3, filesRead: 3, filesUnchanged: 0, quarantined: 1 })
+    expect(first.at(-1)).toEqual({ step: 'linking', stepStartedAt, filesFound: 3, filesChecked: 3, filesToRead: 3, filesRead: 3, filesUnchanged: 0, quarantined: 1, secondsLeft: null })
 
     const again: typeof first = []
     await startFolderScan(root, { pacer: fast(), onProgress: p => again.push(p) })
-    expect(again.at(-1)).toEqual({ step: 'linking', stepStartedAt, filesFound: 3, filesChecked: 3, filesToRead: 0, filesRead: 0, filesUnchanged: 2, quarantined: 1 })
+    expect(again.at(-1)).toEqual({ step: 'linking', stepStartedAt, filesFound: 3, filesChecked: 3, filesToRead: 0, filesRead: 0, filesUnchanged: 2, quarantined: 1, secondsLeft: null })
   })
 
   it('[ING-016] Given a folder of many files, When scanned, Then every step reports a count that grows, in order', async () => {
@@ -147,18 +147,21 @@ describe('FITS scan ingest', () => {
 
     expect([...new Set(seen.map(p => p.step))]).toEqual(['finding', 'checking', 'reading', 'linking'])
     const found = seen.filter(p => p.step === 'finding').map(p => p.filesFound)
-    const checked = seen.filter(p => p.step === 'checking').map(p => p.filesChecked)
     expect(found.length).toBeGreaterThan(1)
-    expect(checked).toEqual([0, 100, 200, 253])
     expect(found).toEqual([...found].sort((a, b) => a - b))
-    // Every file read is counted as it is read, not a batch at a time.
+    // Checked and read grow list by list as each comes back from the readers (NFR-023), to the end.
+    const ascending = (xs: number[]) => expect(xs).toEqual([...xs].sort((a, b) => a - b))
+    const checked = seen.filter(p => p.step === 'checking').map(p => p.filesChecked)
     const read = seen.filter(p => p.step === 'reading').map(p => p.filesRead)
-    expect(read.slice(0, 4)).toEqual([0, 1, 2, 3])
+    ascending(checked)
+    ascending(read)
+    expect(new Set(checked).size).toBeGreaterThan(1)
+    expect(checked.at(-1)).toBe(253)
     expect(read.at(-1)).toBe(253)
   })
 
   it('[ING-014] Given a scan cancelled part way, When scanned again, Then what was read is kept and only the rest is read', async () => {
-    addLights(60)
+    addLights(200)
     const abort = new AbortController()
     await expect(startFolderScan(root, {
       pacer: fast(abort.signal),
@@ -167,13 +170,14 @@ describe('FITS scan ingest', () => {
 
     expect(sqlite.prepare('SELECT status FROM fits_scans').all()).toEqual([{ status: 'cancelled' }])
     const kept = rows()
+    // The lists already under way when the cancel came are finished and kept.
     expect(kept.length).toBeGreaterThanOrEqual(19)
-    expect(kept.length).toBeLessThan(60)
+    expect(kept.length).toBeLessThan(200)
 
     const again: { filesRead: number; filesUnchanged: number }[] = []
     await startFolderScan(root, { pacer: fast(), onProgress: p => again.push(p) })
     expect(again.at(-1)?.filesUnchanged).toBe(kept.length)
-    expect(rows()).toHaveLength(62)
+    expect(rows()).toHaveLength(202)
     expect(rows().filter(r => kept.some(k => k.id === r.id))).toHaveLength(kept.length)
     expect(sqlite.prepare('SELECT status FROM fits_scans').all()).toEqual([{ status: 'completed' }])
   })

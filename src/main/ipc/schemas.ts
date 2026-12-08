@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { COMPANION_SCREENS, PALETTE_IDS, REFERENCE_SITES, isCalendarDate } from '@astro/domain'
+import { COMPANION_SCREENS, LIBRARY_ROLES, PALETTE_IDS, REFERENCE_SITES, isCalendarDate, type LibraryRole } from '@astro/domain'
 import { GALLERY_VIEW_WIDTH } from '@shared/gallery'
 import { HEADER_LINES_MAX, HEADER_VALUE_MAX } from '@shared/learning'
 
@@ -245,6 +245,12 @@ export const schemas = {
     value: z.string()
   }),
 
+  // The site's latitude and longitude, saved together so a half-saved site never exists (EUX-001).
+  'settings:set-site': z.object({
+    latitude: z.number().finite().min(-90).max(90),
+    longitude: z.number().finite().min(-180).max(180)
+  }),
+
   'settings:list': z.object({}).optional(),
 
   'settings:pick-folder': z.object({}).optional(),
@@ -402,6 +408,10 @@ export const schemas = {
   'planning:forward': z.object({}).optional(),
   'weather:outlook': z.object({ fresh: z.boolean().optional() }).optional(),
   'sky:insight': z.object({}).optional(),
+  'library:layout': z.object({}).optional(),
+  'library:choose-layout': z.object({
+    layout: z.object(Object.fromEntries(LIBRARY_ROLES.map(role => [role, z.string().max(4096).nullable().optional()])) as Record<LibraryRole, z.ZodOptional<z.ZodNullable<z.ZodString>>>).strict()
+  }),
   'sky:solve-target': z.object({ target_id: id, timing: z.enum(['window', 'now']).optional() }),
   'sky:target-geometry': z.object({ target_id: id }),
   'mosaic:plan': mosaicRequest,
@@ -509,7 +519,12 @@ export const schemas = {
   'companion:list': z.object({}).optional(),
   'companion:remove': z.object({ id: z.string().min(1).max(200) }),
   'companion:set-screen': z.object({ id: z.string().min(1).max(200), screen: z.enum(COMPANION_SCREENS) }),
-  'companion:report-route': z.object({ route: z.string().max(2048) })
+  'companion:report-route': z.object({ route: z.string().max(2048) }),
+
+  // Sample data on first run, the desktop app only (specs/046-everyday-ux, EUX-014 to EUX-017)
+  'sample:status': z.object({}).optional(),
+  'sample:start': z.object({}).optional(),
+  'sample:leave': z.object({}).optional()
 } as const
 
 export type SchemaMap = typeof schemas

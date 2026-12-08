@@ -4,6 +4,7 @@ import type Database from 'better-sqlite3'
 import type { Worker } from 'worker_threads'
 import { MESSIER_GAPS_IN_NEXT_ACTIONS, parseDec, parseRa } from '@astro/domain'
 import {
+  makeRepairCatalogues,
   makeArchiveTarget,
   makeDescribeObjectNumbers,
   makeCompanion,
@@ -90,6 +91,9 @@ import {
   makePictureGallery,
   makeClearSkies,
   makeDescribeSkyInsight,
+  makeDescribeLibraryLayout,
+  makeSaveSite,
+  makeChooseLibraryLayout,
   makeWeatherCache,
   type Gallery,
   type MessierMosaicService,
@@ -111,6 +115,10 @@ import { systemClock } from './adapters/system-clock'
 import { SqliteTargetFacts } from './adapters/sqlite-target-facts'
 import { AstronomyEngineEphemeris } from './adapters/astronomy-engine-ephemeris'
 import { SqlitePlanningSettings, SqliteSkyQualitySettings, SqliteTargetPositions } from './adapters/sqlite-planning'
+import { NodeLibraryFolders, SqliteLibraryLayoutStore } from './adapters/library-layout'
+import { isAstronomicalName } from './services/astro-names'
+import { useFrameReaders } from './services/fits-analyzer'
+import { WorkerFrameReader } from './fits/frame-reader'
 import { NodeToolHub } from './adapters/node-tool-hub'
 import { SqliteStackCatalogue } from './adapters/sqlite-stack-catalogue'
 import { SqliteJobSettings, SqliteJobStore } from './adapters/sqlite-jobs'
@@ -139,6 +147,9 @@ import { AppFolders } from './adapters/app-folders'
 import { NodeScopeFiles } from './adapters/node-ftp-scope'
 import { NodePictureFolder, type PictureShrinker } from './adapters/node-picture-folder'
 import { SqliteObjectCatalogue } from './adapters/sqlite-object-catalogue'
+import { FileCatalogueSeeds, SqliteCatalogueStore } from './adapters/catalogues'
+import { rebuildFtsIndex } from './db/fts'
+import { ulid } from 'ulid'
 import { WeatherServiceSource, publicWeatherSource } from './adapters/http-weather'
 import { SqliteWeatherSettings } from './adapters/sqlite-weather-settings'
 import { SqliteCompanionStore } from './adapters/sqlite-companion-store'
@@ -157,6 +168,34 @@ let appDataDir = path.join(os.tmpdir(), 'astrorepo')
 /** Puts the work area's default and the job logs under the app's data folder. The app calls this at start. */
 export function useAppData(dir: string): void {
   appDataDir = dir
+}
+
+/** Where the built-in catalogues are read from; the host that starts the app says (specs/035-pi-variant, PI-005). */
+let seedFolder = path.join(process.cwd(), 'data', 'catalogues')
+
+export function useSeedFolder(folder: string): void {
+  seedFolder = folder
+}
+
+/**
+ * Seeds the built-in catalogues on a new install and repairs an existing one once per catalogue
+ * version (specs/047-catalogue-names), then rebuilds the search index when anything changed.
+ */
+export function composeCatalogues(db: Database.Database) {
+  const repair = makeRepairCatalogues({ seeds: new FileCatalogueSeeds(seedFolder), store: new SqliteCatalogueStore(db, systemClock), newId: ulid })
+  return {
+    repair: async () => {
+      const result = await repair()
+      if (result.ran) {
+        try {
+          rebuildFtsIndex(db)
+        } catch {
+          console.warn('FTS index rebuild skipped')
+        }
+      }
+      return result
+    }
+  }
 }
 
 /** Where the app reads and writes: read-only folders, the work area and the archive. */
@@ -184,6 +223,11 @@ const appPaths = new WindowsAppPathsRegistry()
 export function measureOnWorkers(createWorker: () => Worker): NodeFrameMeasurer {
   frameMeasurer = new NodeFrameMeasurer(createWorker)
   return frameMeasurer
+}
+
+/** Library scans read stamps and headers on reader threads from now on (NFR-023), started afresh for each scan. The app calls this at start; tests read in place. */
+export function readScansOnWorkers(createWorker: () => Worker): void {
+  useFrameReaders(() => new WorkerFrameReader(createWorker))
 }
 
 /** One pixel reader for the app, so the inspector's requests share its worker thread. */
@@ -322,7 +366,13 @@ export function composeCore(db: Database.Database) {
   const planMosaic = makePlanMosaic(sky)
   const comets = new SqliteCometStore(db, systemClock)
   const workspaces = composeWorkspaces(db, { planMosaic, settings: planningSettings, ephemeris, solves, mosaics, selection: grading, hashes })
+  const library = { store: new SqliteLibraryLayoutStore(db), folders: new NodeLibraryFolders(isAstronomicalName) }
   return {
+    /** Which folder holds each part of the library, with a suggestion (specs/044-library-layout). */
+    describeLibraryLayout: makeDescribeLibraryLayout(library),
+    /** The site set from Home, latitude and longitude together (specs/046-everyday-ux). */
+    saveSite: makeSaveSite({ writer: planningSettings }),
+    chooseLibraryLayout: makeChooseLibraryLayout(library),
     listStackingSuggestions,
     listNextActions: makeListNextActions({
       listStackingSuggestions,

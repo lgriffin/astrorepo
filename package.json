@@ -3,6 +3,9 @@
   "version": "0.2.0",
   "description": "Universal Astrophotography Observatory Management System",
   "main": "out/main/index.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -14,16 +17,24 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:fuzz": "tsx scripts/fuzz.ts",
-    "lint": "eslint src/ tests/ packages/ scripts/ features/",
+    "lint": "eslint src/ tests/ packages/ scripts/ features/ --max-warnings 0",
     "ears": "tsx scripts/ears/cli.ts",
     "test:mutation": "stryker run",
     "test:mutation:changed": "node scripts/mutation/changed.mjs",
     "test:mutation:floor": "node scripts/mutation/floor.mjs",
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
+    "verify": "tsx scripts/verify/verify.ts",
+    "doctor": "tsx scripts/doctor/doctor.ts",
+    "native:electron": "node scripts/native/electron-sqlite-cli.mjs --force",
     "db:seed": "tsx src/main/db/seed/run-seed.ts",
     "db:reset": "tsx src/main/db/seed/reset-and-seed.ts",
-    "prepare": "husky"
+    "prepare": "husky",
+    "postinstall": "node scripts/native/electron-sqlite-cli.mjs",
+    "smoke": "tsx scripts/smoke/smoke.ts",
+    "demo": "tsx scripts/demo/demo.ts",
+    "new:slice": "tsx scripts/new-slice/new-slice.ts",
+    "dev:demo": "node scripts/demo/dev-demo.mjs"
   },
   "lint-staged": {
     "{src,packages,scripts,features}/**/*.{ts,tsx}": [
@@ -43,6 +54,7 @@
     "zod": "^3.23.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
     "@cucumber/cucumber-expressions": "^20.1.0",
     "@cucumber/gherkin": "^42.0.1",
     "@cucumber/messages": "^34.2.1",
@@ -57,7 +69,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "@vitest/coverage-v8": "^2.1.9",
+    "@vitest/coverage-v8": "^3.2.7",
     "autoprefixer": "^10.4.20",
     "electron": "^33.4.11",
     "electron-vite": "^2.3.0",
@@ -67,12 +79,14 @@
     "globals": "^17.7.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.1.0",
+    "playwright": "^1.63.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.19.0",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.64.0",
     "vite": "^6.0.0",
-    "vitest": "^2.1.0"
+    "vitest": "^3.2.7",
+    "yaml": "^2.9.0"
   }
 }

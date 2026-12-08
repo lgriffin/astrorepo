@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - name: Fuzz
@@ -33,7 +33,9 @@ jobs:
       - name: Collect the failing seeds
         if: failure()
         shell: bash
-        run: grep -E 'FAIL |seed: |Counterexample' fuzz.log > fuzz-seeds.txt || true
+        # A block, because "seed: " inside a plain value is not valid YAML (DEV-010).
+        run: |
+          grep -E 'FAIL |seed: |Counterexample' fuzz.log > fuzz-seeds.txt || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

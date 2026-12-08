@@ -186,7 +186,7 @@ describe('job estimates and restarts', () => {
     )
   })
 
-  it('[NFR-022, FUZ-006] Given any slice of work and a rest cap, When the scan rests, Then it rests as uncapped pacing would, up to the cap', () => {
+  it('[NFR-025, FUZ-006] Given any slice of work and a rest cap, When the scan rests, Then it rests as uncapped pacing would, up to the cap', () => {
     fc.assert(
       fc.property(fc.nat({ max: 100_000 }), fc.integer({ min: 1, max: 1000 }), fc.double({ min: 0.01, max: 1, noNaN: true }), fc.nat({ max: 10_000 }), (busy, slice, duty, cap) => {
         const free = restAfter(busy, { sliceMs: slice, dutyCycle: duty })

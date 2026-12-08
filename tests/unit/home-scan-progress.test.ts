@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { discoveryText, elapsedText, fileCountsText, finishingText, timeLeftText } from '../../src/shared/home-scan'
+import { discoveryText, elapsedText, fileCountsText, finishingText, stepSecondsLeft } from '../../src/shared/home-scan'
 import type { ScanFileCounts } from '../../src/shared/types'
 
 const counts = (over: Partial<ScanFileCounts>): ScanFileCounts => ({
-  step: 'finding', stepStartedAt: 0, filesFound: 0, filesChecked: 0, filesToRead: 0, filesRead: 0, filesUnchanged: 0, quarantined: 0, ...over
+  step: 'finding', stepStartedAt: 0, filesFound: 0, filesChecked: 0, filesToRead: 0, filesRead: 0, filesUnchanged: 0, quarantined: 0, secondsLeft: null, ...over
 })
 
 describe('home scan progress words', () => {
@@ -32,25 +32,25 @@ describe('home scan progress words', () => {
     expect(fileCountsText(counts({ step: 'linking', filesFound: 900 }))).toBe('Linking 900 files to targets…')
   })
 
-  it('[ING-016] Given a long step under way, When its time left is asked for, Then it follows the rate so far, in whole minutes', () => {
+  it('[ING-016] Given a long step under way, When its time left is asked for, Then it follows the rate so far', () => {
     // 320 of 20,692 headers in 10 minutes from a hard disk: about 10 h 37 min to go.
-    expect(timeLeftText(320, 20_692, 0, 600_000)).toBe('about 10 h 37 min left')
-    expect(timeLeftText(100, 400, 0, 60_000)).toBe('about 3 min left')
-    expect(timeLeftText(90, 100, 0, 30_000)).toBe('under a minute left')
+    expect(stepSecondsLeft(320, 20_692, 0, 600_000)).toBeCloseTo(38_197.5, 1)
+    expect(stepSecondsLeft(100, 400, 0, 60_000)).toBe(180)
   })
 
   it('[ING-016] Given too little done or nothing left, When time left is asked for, Then it says nothing rather than guess', () => {
-    expect(timeLeftText(4, 100, 0, 60_000)).toBeNull()
-    expect(timeLeftText(50, 100, 0, 9_999)).toBeNull()
-    expect(timeLeftText(100, 100, 0, 60_000)).toBeNull()
+    expect(stepSecondsLeft(4, 100, 0, 60_000)).toBeNull()
+    expect(stepSecondsLeft(50, 100, 0, 9_999)).toBeNull()
+    expect(stepSecondsLeft(100, 100, 0, 60_000)).toBeNull()
   })
 
-  it('[ING-016] Given a reading step with a clock, When shown, Then the count carries the time left; without one it does not', () => {
-    const reading = counts({ step: 'reading', stepStartedAt: 0, filesToRead: 400, filesRead: 100 })
-    expect(fileCountsText(reading, 60_000)).toBe('Reading new or changed files: 100 of 400 · about 3 min left')
-    expect(fileCountsText(reading)).toBe('Reading new or changed files: 100 of 400')
-    expect(fileCountsText(counts({ step: 'checking', filesFound: 400, filesChecked: 100 }), 60_000))
-      .toBe('Checking for changes: 100 of 400 files · about 3 min left')
+  it('[ING-016] Given reading with the scan’s estimate and checking with a clock, When shown, Then each count carries its time left; without either it does not', () => {
+    expect(fileCountsText(counts({ step: 'reading', filesToRead: 400, filesRead: 100, secondsLeft: 180 })))
+      .toBe('Reading new or changed files: 100 of 400 · about 3 minutes left')
+    expect(fileCountsText(counts({ step: 'reading', filesToRead: 400, filesRead: 100 }), 60_000)).toBe('Reading new or changed files: 100 of 400')
+    const checking = counts({ step: 'checking', filesFound: 400, filesChecked: 100 })
+    expect(fileCountsText(checking, 60_000)).toBe('Checking for changes: 100 of 400 files · about 3 minutes left')
+    expect(fileCountsText(checking)).toBe('Checking for changes: 100 of 400 files')
   })
 
   it('[ING-016] Given the phases done, When targets are saved, Then it counts them, and says nothing before', () => {

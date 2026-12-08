@@ -9,9 +9,9 @@ export interface ScanPacing {
   /** The share of wall time the scan may work, between 0 (exclusive) and 1. */
   dutyCycle: number
   /**
-   * The longest rest (NFR-022). Busy time is measured on the clock, so it includes waiting for a
-   * slow disk to open a folder; that wait never held the app up, and resting 1.5 times as long
-   * again only made a cold library look hung. Absent means no cap.
+   * The longest rest (NFR-025). Busy time leaves out waiting for the disk (NFR-022), but a long
+   * synchronous step (a large write to the index) still counts in full, and resting 1.5 times as
+   * long again only makes a scan look hung. Absent means no cap.
    */
   maxRestMs?: number
 }
@@ -31,4 +31,17 @@ export function restAfter(busyMs: number, pacing: ScanPacing): number {
   const duty = Math.min(1, Math.max(0.01, pacing.dutyCycle))
   const rest = Math.ceil(busyMs * (1 - duty) / duty)
   return pacing.maxRestMs === undefined ? rest : Math.min(rest, Math.max(0, pacing.maxRestMs))
+}
+
+/** Files read, and seconds spent reading them, before a scan says how long it has left (ING-016). */
+export const TIME_LEFT_AFTER = { files: 50, seconds: 5 }
+
+/**
+ * Seconds a scan still needs to read its remaining files at the pace it has kept so far, or null
+ * while too little has been read to tell, and once everything is read (ING-016).
+ */
+export function readingSecondsLeft(filesRead: number, filesToRead: number, elapsedMs: number): number | null {
+  if (filesRead >= filesToRead) return null
+  if (filesRead < TIME_LEFT_AFTER.files || elapsedMs < TIME_LEFT_AFTER.seconds * 1000) return null
+  return Math.ceil((filesToRead - filesRead) * (elapsedMs / 1000) / filesRead)
 }

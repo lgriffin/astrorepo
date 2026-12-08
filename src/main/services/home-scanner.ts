@@ -4,7 +4,7 @@ import { getSqlite } from '../db/connection'
 import { normalizeCatalogName } from './fits-linker'
 import { isAstronomicalName } from './astro-names'
 import { startFolderScan } from './fits-analyzer'
-import { ScanPacer, ScanCancelled } from './scan-pacer'
+import { ScanPacer, ScanCancelled, inFlight, FILES_IN_FLIGHT } from './scan-pacer'
 import { advanceStage } from './workflow'
 import { syncTargetsToCollections } from './collection'
 import { ulid } from 'ulid'
@@ -62,6 +62,20 @@ function makePhases(): HomeScanPhaseProgress[] {
   return (['raw', 'stacked', 'tif', 'images'] as const).map(name => ({
     name, status: 'pending', foldersFound: 0, foldersSearched: 0, filesCounted: 0, currentFolder: null
   }))
+}
+
+/**
+ * The home folder and the folder each part of the library is read from (specs/044-library-layout):
+ * chosen in Settings, or found by its conventional name.
+ */
+export interface LibraryFolderPaths {
+  home: string
+  folders: Record<'raw' | 'stacked' | 'tif' | 'images', string>
+}
+
+/** The folders a scan reads when it is given none: the conventional names under the home folder. */
+function conventionalFolders(home: string): LibraryFolderPaths['folders'] {
+  return { raw: path.join(home, 'raw'), stacked: path.join(home, 'stacked'), tif: path.join(home, 'tif'), images: path.join(home, 'images') }
 }
 
 let scanState: HomeScanProgress = {
@@ -135,7 +149,7 @@ async function listDir(dir: string, pacer: ScanPacer, tally: Tally = noTally()):
   const where = path.relative(tally.root, dir)
   if (where) tally.counts.currentFolder = where
   try {
-    handle = await fs.promises.opendir(dir)
+    handle = await fs.promises.opendir(dir, { bufferSize: 256 })
   } catch {
     return entries
   }
@@ -160,44 +174,53 @@ async function sizeOf(file: string): Promise<number> {
   }
 }
 
+/** The total size of the files, a few asked of the disk at once (NFR-022); each one sized moves the count (ING-016). */
+async function totalSize(files: string[], pacer: ScanPacer, tally: Tally): Promise<number> {
+  let total = 0
+  await inFlight(files.length, FILES_IN_FLIGHT, async k => {
+    total += await sizeOf(files[k])
+    tally.counts.filesCounted++
+  }, pacer)
+  return total
+}
+
+/** Files sized together while a folder is walked: a few hundred paths held at once, however big the folder. */
+const SIZE_BATCH = 256
+
 async function collectSubfolderDetail(dir: string, extensions: Set<string>, pacer: ScanPacer, tally: Tally): Promise<TargetSubfolderDetail[]> {
   const subfolders: TargetSubfolderDetail[] = []
   const entries = await listDir(dir, pacer, tally)
+  const wanted = (name: string) => extensions.has(path.extname(name).toLowerCase())
 
-  let rootFileCount = 0
-  let rootSizeBytes = 0
-  for (const entry of entries) {
-    if (entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase())) {
-      rootFileCount++
-      tally.counts.filesCounted++
-      rootSizeBytes += await sizeOf(path.join(dir, entry.name))
-      await pacer.checkpoint()
-    }
-  }
-  if (rootFileCount > 0) {
-    subfolders.push({ name: null, path: dir, fileCount: rootFileCount, totalSizeBytes: rootSizeBytes })
+  const rootFiles = entries.filter(e => e.isFile() && wanted(e.name)).map(e => path.join(dir, e.name))
+  if (rootFiles.length > 0) {
+    subfolders.push({ name: null, path: dir, fileCount: rootFiles.length, totalSizeBytes: await totalSize(rootFiles, pacer, tally) })
   }
 
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
     const subPath = path.join(dir, entry.name)
+    let batch: string[] = []
     let count = 0
     let sizeBytes = 0
+    const flush = async () => {
+      sizeBytes += await totalSize(batch, pacer, tally)
+      batch = []
+    }
     const pending = [subPath]
     while (pending.length > 0) {
       const d = pending.pop()!
       for (const e of await listDir(d, pacer, tally)) {
         const full = path.join(d, e.name)
-        if (e.isDirectory()) {
-          pending.push(full)
-        } else if (e.isFile() && extensions.has(path.extname(e.name).toLowerCase())) {
+        if (e.isDirectory()) pending.push(full)
+        else if (e.isFile() && wanted(e.name)) {
           count++
-          tally.counts.filesCounted++
-          sizeBytes += await sizeOf(full)
-          await pacer.checkpoint()
+          batch.push(full)
+          if (batch.length >= SIZE_BATCH) await flush()
         }
       }
     }
+    await flush()
     if (count > 0) {
       subfolders.push({ name: entry.name, path: subPath, fileCount: count, totalSizeBytes: sizeBytes })
     }
@@ -315,7 +338,11 @@ function persistTargetHomeData(
  * the app and the PC stay usable however large the library is (NFR-013), reports live counts
  * (ING-007), and can be cancelled (ING-014). `pacer` overrides the pacing, for tests.
  */
-export function startHomeScan(homePath: string, pacer?: (signal: AbortSignal) => ScanPacer): { started: boolean; reason?: string } {
+export function startHomeScan(
+  homePath: string,
+  pacer?: (signal: AbortSignal) => ScanPacer,
+  folders: LibraryFolderPaths['folders'] = conventionalFolders(homePath)
+): { started: boolean; reason?: string } {
   if (scanState.status === 'scanning' || scanState.status === 'cancelling') {
     return { started: false, reason: 'Scan already in progress' }
   }
@@ -334,7 +361,7 @@ export function startHomeScan(homePath: string, pacer?: (signal: AbortSignal) =>
   const abort = new AbortController()
   scanAbort = abort
 
-  void runHomeScan(homePath, abort.signal, pacer?.(abort.signal) ?? new ScanPacer(abort.signal))
+  void runHomeScan(homePath, folders, abort.signal, pacer?.(abort.signal) ?? new ScanPacer(abort.signal))
     .then(result => {
       scanState.status = 'done'
       scanState.result = result
@@ -365,7 +392,7 @@ export function cancelHomeScan(): { cancelled: boolean } {
   return { cancelled: true }
 }
 
-async function runHomeScan(homePath: string, signal: AbortSignal, pacer: ScanPacer): Promise<HomeScanResult> {
+async function runHomeScan(homePath: string, folders: LibraryFolderPaths['folders'], signal: AbortSignal, pacer: ScanPacer): Promise<HomeScanResult> {
   const targetMap = new Map<string, TargetAccumulator>()
 
   function getOrCreateAccum(normalizedName: string, folderName: string, targetId: string | null): TargetAccumulator {
@@ -399,16 +426,17 @@ async function runHomeScan(homePath: string, signal: AbortSignal, pacer: ScanPac
   }
 
   const phases: { dir: string; extensions: Set<string>; field: 'rawDiscovery' | 'stackedDiscovery' | 'tifDiscovery' | 'imagesDiscovery'; fits: boolean }[] = [
-    { dir: path.join(homePath, 'raw'), extensions: FRAME_EXTENSIONS, field: 'rawDiscovery', fits: true },
-    { dir: path.join(homePath, 'stacked'), extensions: FITS_EXTENSIONS, field: 'stackedDiscovery', fits: true },
-    { dir: path.join(homePath, 'tif'), extensions: TIF_EXTENSIONS, field: 'tifDiscovery', fits: false },
-    { dir: path.join(homePath, 'images'), extensions: IMAGE_EXTENSIONS, field: 'imagesDiscovery', fits: false },
+    { dir: folders.raw, extensions: FRAME_EXTENSIONS, field: 'rawDiscovery', fits: true },
+    { dir: folders.stacked, extensions: FITS_EXTENSIONS, field: 'stackedDiscovery', fits: true },
+    { dir: folders.tif, extensions: TIF_EXTENSIONS, field: 'tifDiscovery', fits: false },
+    { dir: folders.images, extensions: IMAGE_EXTENSIONS, field: 'imagesDiscovery', fits: false },
   ]
 
   let targetLookup = buildTargetLookup()
   for (let i = 0; i < phases.length; i++) {
     const { dir, extensions, field, fits } = phases[i]
     const phase = scanState.phases[i]
+    phase.folder = dir
     scanState.currentPhaseIndex = i
     phase.status = 'discovering'
     const discoveries = await discoverTargetFolders(dir, extensions, targetLookup, pacer, { counts: phase, root: dir })

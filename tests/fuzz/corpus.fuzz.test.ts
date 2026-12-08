@@ -58,11 +58,11 @@ describe('replaying a failure', () => {
 })
 
 describe('the nightly fuzz run', () => {
-  it('[FUZ-008] Given the nightly workflow, When it is read, Then it runs on a schedule and on demand with Node 20, runs the fuzz tests and keeps the log and seeds of a failure', () => {
+  it('[FUZ-008] Given the nightly workflow, When it is read, Then it runs on a schedule and on demand with the .nvmrc Node, runs the fuzz tests and keeps the log and seeds of a failure', () => {
     const workflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'fuzz.yml'), 'utf8')
     expect(workflow).toMatch(/schedule:\s*\n\s*- cron: '[^']+'/)
     expect(workflow).toContain('workflow_dispatch')
-    expect(workflow).toMatch(/node-version: 20/)
+    expect(workflow).toContain('node-version-file: .nvmrc')
     expect(workflow).toContain('npm ci')
     expect(workflow).toContain('npm run test:fuzz')
     expect(workflow).toMatch(/if: failure\(\)[\s\S]*actions\/upload-artifact/)

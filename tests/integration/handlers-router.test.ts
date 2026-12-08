@@ -15,6 +15,7 @@ const { ChannelRouter } = await import('../../src/main/transport/router')
 const { registerHandlers } = await import('../../src/main/ipc/handlers')
 const { schemas } = await import('../../src/main/ipc/schemas')
 const { registerCompanionHandlers } = await import('../../src/main/ipc/companion-handlers')
+const { registerSampleHandlers } = await import('../../src/main/ipc/sample-handlers')
 const { makeCompanion } = await import('@astro/application')
 const { FakeCompanionSecrets, FixedClock, InMemoryCompanionStore } = await import('@astro/testkit')
 
@@ -50,10 +51,11 @@ describe('The handlers on the channel router (specs/035-pi-variant)', () => {
 
   it('[PI-001] Given the handlers and the companion handlers, When they are put on a router, Then every channel with a schema is on it, with no Electron loaded', () => {
     const router = routerWith(fakeDesktop().desktop)
-    expect(router.channels().filter(c => c.startsWith('companion:'))).toEqual([])
+    expect(router.channels().filter(c => c.startsWith('companion:') || c.startsWith('sample:'))).toEqual([])
     const companion = makeCompanion({ devices: new InMemoryCompanionStore(), secrets: new FakeCompanionSecrets(), clock: new FixedClock(), places: { home: '/dashboard', sky: '/sky-planner', jobs: '/jobs', images: '/images', messier: '/messier' } })
     const host = { status: () => ({ enabled: false, running: false, port: 8090, addresses: [], problem: null }), setEnabled: async () => host.status(), resume: async () => host.status(), stop: async () => undefined }
     registerCompanionHandlers(router, { host, companion: () => companion })
+    registerSampleHandlers(router, { status: () => ({ active: false }), start: () => ({ ok: true }), leave: () => ({ ok: true }) })
     const missing = Object.keys(schemas).filter(channel => !router.has(channel))
     expect(missing).toEqual([])
     expect(router.channels().length).toBeGreaterThan(100)
@@ -72,6 +74,21 @@ describe('The handlers on the channel router (specs/035-pi-variant)', () => {
     await expect(router.invoke('targets:search', {})).rejects.toBeInstanceOf(ZodError)
     await expect(router.invoke('home:open-folder', { folder_path: '' })).rejects.toBeInstanceOf(ZodError)
     expect(calls).toEqual([])
+  })
+
+  it('[EUX-001] Given a site pasted on Home, When settings:set-site saves it, Then latitude and longitude are written together', async () => {
+    const router = routerWith(fakeDesktop().desktop)
+    await router.invoke('settings:set-site', { latitude: 53.35, longitude: -6.26 })
+    const read = (key: string) => (sqlite.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as { value: string } | undefined)?.value
+    expect([read('observer_latitude'), read('observer_longitude')]).toEqual(['53.35', '-6.26'])
+  })
+
+  it('[EUX-001] Given the longitude cannot be written, When settings:set-site saves, Then it fails and the latitude is not left half-saved', async () => {
+    const router = routerWith(fakeDesktop().desktop)
+    sqlite.exec(`CREATE TRIGGER no_longitude BEFORE INSERT ON app_settings WHEN NEW.key = 'observer_longitude' BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    await expect(router.invoke('settings:set-site', { latitude: 53.35, longitude: -6.26 })).rejects.toThrow('disk full')
+    expect(sqlite.prepare("SELECT value FROM app_settings WHERE key = 'observer_latitude'").get()).toBeUndefined()
+    await expect(router.invoke('settings:set-site', { latitude: 91, longitude: 0 })).rejects.toBeInstanceOf(ZodError)
   })
 
   it('[PI-004] Given the folder pickers, When the user picks or cancels, Then the answer comes from the Desktop port', async () => {

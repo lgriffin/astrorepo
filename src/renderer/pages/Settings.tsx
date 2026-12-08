@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { PageContainer } from '../components/common/PageContainer'
 import { invoke } from '../hooks/useIPC'
+import { readCoordinates } from '@shared/coordinates'
 import type { CatalogueView, ToolHealthView, ToolsView } from '@shared/types'
 import { RunWindowSettings } from '../components/jobs/RunWindowSettings'
 import { GradingSettings } from '../components/target/GradingSettings'
@@ -10,6 +11,7 @@ import { CompanionSettings } from '../components/companion/CompanionSettings'
 import { AppearanceSettings } from '../components/settings/AppearanceSettings'
 import { LearningSettings } from '../components/settings/LearningSettings'
 import { EquipmentSettings } from '../components/settings/EquipmentSettings'
+import { LibraryLayoutCard } from '../components/library/LibraryLayoutCard'
 import { Button, Checkbox, Field, Input, Loading, Select } from '../components/ui'
 import { SETTINGS_GROUPS, SETTINGS_SECTIONS, settingsLink, settingsSectionFrom, type SettingsSection } from '@shared/navigation'
 import { SETUP_HIDDEN_KEY } from '@shared/setup'
@@ -26,7 +28,7 @@ const FOLDER_SETTINGS: Array<{ key: string; label: string; description: string }
   {
     key: 'home_folder_path',
     label: 'Home folder',
-    description: 'The folder that holds your raw, stacked, tif and images folders.'
+    description: 'The folder that holds your library: raw frames, stacked masters, TIFF exports and finished pictures. Which folder holds each is under Library layout below.'
   },
   {
     key: 'fits_master_folder',
@@ -146,6 +148,22 @@ function LocationSection(): React.ReactElement {
   const [saved, setSaved] = useState(false)
   const [narrowband, setNarrowband] = useState(true)
   const [quality, setQuality] = useState<{ bortle: string; sqm: string } | null>(null)
+  const [pasted, setPasted] = useState('')
+  const [pastedProblem, setPastedProblem] = useState<string | null>(null)
+
+  // Coordinates pasted in one go fill latitude and longitude; unreadable ones change neither (EUX-002, EUX-003).
+  const paste = (text: string): void => {
+    setPasted(text)
+    setPastedProblem(null)
+    const reading = readCoordinates(text)
+    if (!reading.ok) return
+    setSaved(false)
+    setObserver(prev => ({ ...prev, observer_latitude: String(reading.latitude), observer_longitude: String(reading.longitude) }))
+  }
+  const checkPasted = (): void => {
+    const reading = readCoordinates(pasted)
+    setPastedProblem(pasted.trim() === '' || reading.ok ? null : reading.problem)
+  }
 
   useEffect(() => {
     void Promise.all([
@@ -183,6 +201,25 @@ function LocationSection(): React.ReactElement {
         Used by the Sky planner and Home for the weather, seasons, moon windows, twilight times, altitude curves and how dark your sky is.
       </p>
       <form onSubmit={e => { e.preventDefault(); void save() }}>
+        <Field
+          className="mb-3"
+          label="Paste coordinates"
+          hint="From a map: 53.35, -6.26, a map link with @53.35,-6.26, or 53°20′59″N 6°15′37″W. Fills latitude and longitude below."
+          error={pastedProblem}
+        >
+          {c => (
+            <Input
+              id={c.id}
+              aria-describedby={c.describedBy}
+              aria-invalid={c.invalid}
+              disabled={observer === null}
+              value={pasted}
+              onChange={e => paste(e.target.value)}
+              onBlur={checkPasted}
+              placeholder="Latitude, longitude"
+            />
+          )}
+        </Field>
         <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {OBSERVER_SETTINGS.map(s => (
             <Field key={s.key} label={s.label}>
@@ -284,7 +321,9 @@ function FoldersSection(): React.ReactElement {
     if (result.path) await set(key, result.path)
   }
 
+  const home = folders?.find(f => f.key === 'home_folder_path')?.value ?? null
   return (
+    <div className="space-y-6">
     <div className="rounded-lg border border-astro-border bg-astro-surface p-4">
       <h2 className="mb-4 text-base font-semibold text-astro-text">Folders</h2>
       <div className="space-y-5">
@@ -308,6 +347,9 @@ function FoldersSection(): React.ReactElement {
           </div>
         ))}
       </div>
+    </div>
+    {/* Looks again whenever the home folder changes. */}
+    {folders !== null && home && <LibraryLayoutCard key={home} place="settings" />}
     </div>
   )
 }

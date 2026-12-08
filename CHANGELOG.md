@@ -12,6 +12,38 @@ Each entry links its spec, where the EARS requirements live, and its pull reques
 ## [Unreleased]
 
 ### Added
+- **Faster library scans** (spec 018, NFR-023, NFR-024, ING-016): headers are read on eight
+  background threads with no batches of 20 waiting for their slowest file, and each list of files
+  is written as it arrives; the Library page shows files checked for changes and about how long
+  reading has left. A reader thread that fails hands its files back to the main process.
+- **Home folds what you rarely use** (spec 046, U7): Coming nights, Plan ahead, Where your
+  targets are and Other checks sit behind one More line at the foot of Home, remembered on each
+  screen; a card holding a high-priority item stays out.
+- **Quicker pages** (spec 046, U6): a place starts loading when you point at it in the sidebar or
+  highlight it in Go to, and the sidebar places load in the background once Home has settled, so
+  a first visit opens at once.
+- **Code health** (spec 045, D6): pages other than Home load when first opened, so the app reads
+  less than half as much script to start; IPC channels and shared types are split into one module
+  per area; Vitest 3; Dependabot proposes weekly grouped updates.
+- **Sample data on first run** (spec 046, U5): before a home folder is chosen, Get set up on the
+  desktop app offers **Try it with sample data**, which restarts the app on the demo library in a
+  folder and database of its own, with a band on every page and **Use my own data** to go back.
+- **Contributor path** (spec 045, D5): CONTRIBUTING.md; `npm run new:slice` scaffolds a spec, a
+  domain rule and a test that cites it; CLAUDE.md is down to the rules, with past slices' notes in
+  `docs/architecture/slice-notes.md`; shared VS Code settings, extensions and debug launches.
+- **Keyboard and accessibility** (spec 046, U4): rows, cards and calendar days open with Enter or
+  Space; **?** or Shortcuts in the sidebar lists every key; text on selected rows and badges is
+  legible in every theme (the palettes moved slightly), links in sentences are underlined, and
+  every list box has a name. The smoke run now accepts no serious accessibility finding.
+- **Demo library** (spec 045, D4): `npm run demo` builds a small made-up library and indexes it
+  into its own data folder; `npm run demo -- --serve` and `npm run dev:demo` open it, and the
+  smoke run also runs over it.
+- **Honest numbers** (spec 046, U3): Insights counts only your own targets, so the catalogues'
+  objects are no longer "Planned" before you plan them; each night counts once, from logged
+  nights and light frames together, shown once as Nights; zero totals are drawn muted.
+- **Smoke run** (spec 045, D3): `npm run smoke` opens every page and Settings section of the
+  built app in each theme in Chromium, saves screenshots to `reports/smoke/`, and fails on errors,
+  blank pages and new serious accessibility findings; CI runs it in its own job.
 - **Vespera ingest** (spec 034): the Vespera page has one copy flow. **Scan the scope** lists
   every session from its listings alone, counts FITS, TIFF, JPEG and JSON per run, flags what
   looks wrong (missing frames, more JPEGs than FITS, no TIFF, unknown files), and names each
@@ -101,6 +133,8 @@ Each entry links its spec, where the EARS requirements live, and its pull reques
   it shows for a Seestar or Vespera target.
 
 ### Fixed
+- Settings → Companion screens no longer asks the served app for channels only the desktop
+  app has (two 404s per visit), and just says companions need the desktop app (spec 045, D3).
 - A "Flat Light" or "Dark Light" frame no longer counts toward a target's integration (#53).
 - Bugs the fuzz and property tests found (#56): a FITS header could hang the scanner or make the
   image reader allocate 400 MB; all-NaN images gave nonsense statistics; the two FITS header

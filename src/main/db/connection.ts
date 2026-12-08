@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import path from 'path'
 import { initFts } from './fts'
+import { sqliteNativeBinding } from './native-binding'
 import { runMigrations } from './migrations'
 
 let sqlite: Database.Database | null = null
@@ -8,7 +9,9 @@ let sqlite: Database.Database | null = null
 /** Opens astrorepo.db in the app's data folder, which the host that starts the app names (PI-005), and returns the handle getSqlite gives. */
 export function initDatabase(dataFolder: string): Database.Database {
   const dbPath = path.join(dataFolder, 'astrorepo.db')
-  sqlite = new Database(dbPath)
+  // Under Electron in development, its own better-sqlite3 build (DEV-001); else the default one.
+  const nativeBinding = sqliteNativeBinding()
+  sqlite = new Database(dbPath, nativeBinding ? { nativeBinding } : undefined)
   sqlite.pragma('journal_mode = WAL')
   // Safe with WAL (a power cut can lose the last commits, never corrupt the file) and spares a
   // large scan a disk flush on every small batch.
@@ -64,6 +67,8 @@ export function resetDatabase(): { cleared: boolean } {
     DELETE FROM catalogues;
     -- The library is gone, so the last scan no longer describes it (the Get set up checklist reads these).
     DELETE FROM app_settings WHERE key IN ('last_library_scan', 'last_library_scan_folder');
+    -- The catalogues are gone, so the next start seeds them again (specs/047-catalogue-names CAT-006).
+    DELETE FROM app_settings WHERE key = 'catalogue_seed_version';
   `)
   sqlite.exec('VACUUM')
   return { cleared: true }

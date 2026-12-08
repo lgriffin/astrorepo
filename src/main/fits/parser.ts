@@ -161,14 +161,23 @@ class HeaderReader {
   }
 }
 
+/** Header blocks asked for in each read of a scan. */
+const HEADER_BLOCKS_PER_READ = 4
+
 export function parseFitsHeaders(filePath: string): ParsedHeaders {
   const fd = fs.openSync(filePath, 'r')
   try {
     const reader = new HeaderReader()
-    const blockBuf = Buffer.alloc(BLOCK_SIZE)
-    for (;;) {
-      const bytesRead = fs.readSync(fd, blockBuf, 0, BLOCK_SIZE, null)
-      if (bytesRead < BLOCK_SIZE || reader.take(blockBuf)) break
+    const buf = Buffer.alloc(BLOCK_SIZE * HEADER_BLOCKS_PER_READ)
+    let filled = 0
+    // The same few blocks per read as a scan's reads (NFR-022), and a short read is not the end.
+    for (let position = 0; ;) {
+      const bytesRead = fs.readSync(fd, buf, filled, buf.length - filled, position)
+      if (bytesRead === 0) break
+      position += bytesRead
+      filled += bytesRead
+      if (takeWholeBlocks(reader, buf, filled)) break
+      filled = keepPartBlock(buf, filled)
     }
     return reader.result()
   } finally {
@@ -176,15 +185,38 @@ export function parseFitsHeaders(filePath: string): ParsedHeaders {
   }
 }
 
+/** Gives the reader every whole block in the buffer; true once it wants no more. */
+function takeWholeBlocks(reader: HeaderReader, buf: Buffer, filled: number): boolean {
+  const whole = Math.floor(filled / BLOCK_SIZE)
+  for (let b = 0; b < whole; b++) if (reader.take(buf.subarray(b * BLOCK_SIZE, (b + 1) * BLOCK_SIZE))) return true
+  return false
+}
+
+/** Moves a part block left after the whole ones to the start of the buffer; returns its length. */
+function keepPartBlock(buf: Buffer, filled: number): number {
+  const whole = Math.floor(filled / BLOCK_SIZE) * BLOCK_SIZE
+  buf.copy(buf, 0, whole, filled)
+  return filled - whole
+}
+
 /** The same as parseFitsHeaders, without blocking the thread while the disk or network answers. */
 export async function parseFitsHeadersAsync(filePath: string): Promise<ParsedHeaders> {
   const handle = await fs.promises.open(filePath, 'r')
   try {
     const reader = new HeaderReader()
-    const blockBuf = Buffer.alloc(BLOCK_SIZE)
-    for (let position = 0; ; position += BLOCK_SIZE) {
-      const { bytesRead } = await handle.read(blockBuf, 0, BLOCK_SIZE, position)
-      if (bytesRead < BLOCK_SIZE || reader.take(blockBuf)) break
+    // A few blocks per read: most headers fit in the first, so a file costs one round trip to the
+    // disk rather than one per block (NFR-022).
+    // A read may return less than asked for without being at the end, so only a read of nothing
+    // ends the file, and a part block is kept for the next read.
+    const buf = Buffer.alloc(BLOCK_SIZE * HEADER_BLOCKS_PER_READ)
+    let filled = 0
+    for (let position = 0; ;) {
+      const { bytesRead } = await handle.read(buf, filled, buf.length - filled, position)
+      if (bytesRead === 0) break
+      position += bytesRead
+      filled += bytesRead
+      if (takeWholeBlocks(reader, buf, filled)) break
+      filled = keepPartBlock(buf, filled)
     }
     return reader.result()
   } finally {

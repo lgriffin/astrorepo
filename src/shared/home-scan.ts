@@ -1,4 +1,5 @@
 import type { HomeScanPhaseProgress, HomeScanProgress, ScanFileCounts } from './types'
+import { timeLeftText } from './scan-time'
 
 /**
  * The words the Library page shows while a home scan runs (ING-016): every step names a number
@@ -30,29 +31,31 @@ const ESTIMATE_AFTER_ITEMS = 5
 const ESTIMATE_AFTER_MS = 10_000
 
 /**
- * About how long a step has left, at the rate it has kept since it began, or null while it is too
- * early to say or once it is done. Rounded up to a whole minute once past one, so it does not flicker.
+ * About how many seconds a step has left, at the rate it has kept since it began, or null while it
+ * is too early to say or once it is done.
  */
-export function timeLeftText(done: number, of: number, startedAt: number, now: number): string | null {
+export function stepSecondsLeft(done: number, of: number, startedAt: number, now: number): number | null {
   const spent = now - startedAt
   if (done < ESTIMATE_AFTER_ITEMS || spent < ESTIMATE_AFTER_MS || done >= of) return null
-  const leftMs = spent / done * (of - done)
-  if (leftMs < 60_000) return 'under a minute left'
-  return `about ${elapsedText(Math.ceil(leftMs / 60_000) * 60_000).replace(/ 00 s$/, '')} left`
+  return spent / done * (of - done) / 1000
 }
 
-/** While a phase indexes its FITS files; `now` adds the time left to the long steps. */
+/**
+ * While a phase indexes its FITS files. Reading uses the scan's own estimate (NFR-023's reader
+ * pace); checking is estimated here from the step's start, once `now` is given.
+ */
 export function fileCountsText(files: ScanFileCounts | null, now?: number): string {
   if (!files) return 'Starting to index FITS files…'
-  const left = (done: number, of: number): string => {
-    const text = now === undefined ? null : timeLeftText(done, of, files.stepStartedAt, now)
+  const left = (seconds: number | null): string => {
+    const text = timeLeftText(seconds)
     return text ? ` · ${text}` : ''
   }
+  const stepLeft = (done: number, of: number): number | null => (now === undefined ? null : stepSecondsLeft(done, of, files.stepStartedAt, now))
   switch (files.step) {
     case 'finding':
       return `Finding FITS files: ${n(files.filesFound)} so far`
     case 'checking':
-      return `Checking for changes: ${n(files.filesChecked)} of ${n(files.filesFound)} files${left(files.filesChecked, files.filesFound)}`
+      return `Checking for changes: ${n(files.filesChecked)} of ${n(files.filesFound)} files${left(stepLeft(files.filesChecked, files.filesFound))}`
     case 'linking':
       return `Linking ${n(files.filesFound)} files to targets…`
     case 'reading': {
@@ -60,7 +63,7 @@ export function fileCountsText(files: ScanFileCounts | null, now?: number): stri
       const parts = [`Reading new or changed files: ${n(files.filesRead)} of ${n(files.filesToRead)}`]
       if (files.filesUnchanged > 0) parts.push(`${n(files.filesUnchanged)} already indexed, not read again`)
       if (files.quarantined > 0) parts.push(`${n(files.quarantined)} unreadable`)
-      return parts.join(' · ') + left(files.filesRead, files.filesToRead)
+      return parts.join(' · ') + left(files.secondsLeft)
     }
   }
 }
