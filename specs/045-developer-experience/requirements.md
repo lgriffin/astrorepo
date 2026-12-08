@@ -152,4 +152,4 @@ same two files. Vitest was a major behind, and nothing proposed dependency updat
 | DEV-023 | Ubiquitous | The renderer shall load Home with the app and every other page the first time it is opened, showing that it is loading meanwhile, and shall say a page could not be loaded and offer to reload rather than show a blank screen. |
 | DEV-024 | Ubiquitous | The IPC channels and the shared types shall each be split into one module per area, none over 600 lines, registered and re-exported from the files that held them. |
 | DEV-025 | Ubiquitous | The tests shall run on Vitest 3 with its coverage on the same major, and mutation testing shall run on it. |
-| DEV-026 | Event | When a week passes, Dependabot shall propose grouped updates for npm and the workflows' actions, and shall not propose an Electron major. |
+| DEV-026 | Event | When a week passes, Dependabot shall propose grouped updates for npm and the workflows' actions, and shall not propose an Electron major, nor a TypeScript version that typescript-eslint does not support (6.1 and later for now). |

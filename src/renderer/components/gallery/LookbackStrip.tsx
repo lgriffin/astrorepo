@@ -46,7 +46,7 @@ export function LookbackStrip({ pictures, onOpen }: { pictures: GalleryPictureVi
           <li key={s.designation} className="shrink-0 w-56">
             <button
               onClick={() => onOpen(s.paths[0])}
-              className="w-full text-left rounded border border-astro-border bg-astro-bg/40 p-3 hover:border-astro-accent focus:outline-none focus-visible:border-astro-accent"
+              className="w-full text-left rounded border border-astro-border bg-astro-bg/40 p-3 hover:border-astro-accent focus:outline-hidden focus-visible:border-astro-accent"
             >
               <span className="block font-medium text-astro-text">{s.designation}</span>
               <span className="block text-xs text-astro-muted">{s.distance}</span>

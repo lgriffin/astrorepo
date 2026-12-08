@@ -133,7 +133,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }): React.Reac
             aria-activedescendant={shown[active] ? `palette-${active}` : undefined}
             aria-label="Go to a page, setting or target"
             placeholder="Go to a page, setting or target"
-            className="w-full bg-transparent py-3 text-sm text-astro-text focus-visible:outline-none"
+            className="w-full bg-transparent py-3 text-sm text-astro-text focus-visible:outline-hidden"
           />
         </div>
         <ul id="palette-list" role="listbox" aria-label="Places" className="max-h-[50vh] overflow-y-auto py-1">
