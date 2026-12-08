@@ -66,7 +66,7 @@ export function Vespera(): React.ReactElement {
               value={address}
               onChange={e => setAddress(e.target.value)}
               placeholder="10.0.0.1"
-              className="flex-1 px-3 py-2 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-none focus:border-astro-accent"
+              className="flex-1 px-3 py-2 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-hidden focus:border-astro-accent"
             />
             <button
               onClick={() => void save('vespera_host', address.trim())}

@@ -239,7 +239,7 @@ export function SkyPlanner(): React.ReactElement {
             aria-label="Night of"
             value={date}
             onChange={e => setDate(e.target.value)}
-            className="px-3 py-1.5 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-none focus:border-astro-accent"
+            className="px-3 py-1.5 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-hidden focus:border-astro-accent"
           />
         </div>
       }

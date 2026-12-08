@@ -37,8 +37,8 @@ export function SearchBar({
         onKeyDown={(e) => { if (e.key === 'Escape' && value) { e.preventDefault(); setValue('') } }}
         placeholder={placeholder}
         aria-label="Search targets"
-        className="h-9 w-full rounded-md border border-astro-border bg-astro-bg pl-9 pr-9 text-sm text-astro-text placeholder-astro-muted
-                   transition-colors focus:outline-none focus:border-astro-accent focus:ring-1 focus:ring-astro-accent
+        className="h-9 w-full rounded-md border border-astro-border bg-astro-bg pl-9 pr-9 text-sm text-astro-text placeholder:text-astro-muted
+                   transition-colors focus:outline-hidden focus:border-astro-accent focus:ring-1 focus:ring-astro-accent
                    [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
