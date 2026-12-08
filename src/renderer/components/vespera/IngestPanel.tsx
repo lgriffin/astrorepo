@@ -229,7 +229,7 @@ export function IngestPanel({ kinds }: { kinds: IngestKindView[] }): React.React
                               value={typed}
                               onChange={e => setTyped(e.target.value)}
                               placeholder="Name the target, e.g. M 31 or Jellyfish Nebula"
-                              className="flex-1 px-2 py-1 bg-astro-surface border border-astro-border rounded text-xs text-astro-text focus:outline-none focus:border-astro-accent"
+                              className="flex-1 px-2 py-1 bg-astro-surface border border-astro-border rounded text-xs text-astro-text focus:outline-hidden focus:border-astro-accent"
                             />
                             <button onClick={() => void rename(s.id)} disabled={running} className="px-2 py-1 border border-astro-border rounded text-astro-text hover:border-astro-accent disabled:opacity-50">
                               Use this name

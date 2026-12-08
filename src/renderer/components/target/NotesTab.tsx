@@ -82,7 +82,7 @@ function EditableTextSection({ title, value, fieldName, targetId, onSaved }: {
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            className="w-full px-3 py-2 bg-astro-bg border border-astro-border rounded text-sm text-astro-text h-28 resize-y focus:outline-none focus:border-astro-accent"
+            className="w-full px-3 py-2 bg-astro-bg border border-astro-border rounded text-sm text-astro-text h-28 resize-y focus:outline-hidden focus:border-astro-accent"
             autoFocus
           />
           <div className="flex gap-2">

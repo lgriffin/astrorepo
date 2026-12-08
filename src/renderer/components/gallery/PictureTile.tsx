@@ -31,7 +31,7 @@ export function PictureTile({ picture, onOpen }: { picture: GalleryPictureView; 
       ref={ref}
       onClick={onOpen}
       title={picture.folder ? `${picture.folder} / ${picture.name}` : picture.name}
-      className="group text-left bg-astro-surface border border-astro-border rounded-lg overflow-hidden hover:border-astro-accent/60 focus:outline-none focus:border-astro-accent transition-colors"
+      className="group text-left bg-astro-surface border border-astro-border rounded-lg overflow-hidden hover:border-astro-accent/60 focus:outline-hidden focus:border-astro-accent transition-colors"
     >
       <div className="aspect-square bg-astro-bg flex items-center justify-center overflow-hidden">
         {image.status === 'ready' ? (
