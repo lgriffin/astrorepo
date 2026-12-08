@@ -3,20 +3,24 @@ import {
   highestAltitudeDeg,
   midnightMonth,
   objectNameIndex,
+  isTiffName,
+  pictureKind,
   readImageName,
   referenceUrl,
   suitsNarrowband,
   type ImageNameReading,
   type ObjectNameIndex,
+  type PictureKind,
   type ReferenceSite
 } from '@astro/domain'
-import type { ObjectCatalogue, ObjectFacts, Picture, PictureFile, PictureFolder } from '../ports/picture-gallery'
+import type { ObjectCatalogue, ObjectFacts, Picture, PictureFile, PictureFolder, PictureTones } from '../ports/picture-gallery'
 import type { PlanningSettings } from '../ports/sky'
 
 export interface PictureGalleryDeps {
   folder: PictureFolder
   catalogue: ObjectCatalogue
   planning: Pick<PlanningSettings, 'site'>
+  tones: PictureTones
 }
 
 /** A request the gallery turns down, with a reason the user can act on (GAL-011). */
@@ -33,11 +37,13 @@ export interface NamedInPicture {
 
 export interface GalleryEntry extends PictureFile {
   objects: NamedInPicture[]
+  /** Linear stack, processed TIFF or finished picture (GAL-015); null for a TIFF that could not be read. */
+  kind: PictureKind | null
 }
 
 export interface GalleryListing {
-  /** The folder the gallery shows; null when no home folder is set or it has no images folder. */
-  root: string | null
+  /** The folders the gallery shows, images first; empty when no home folder is set or it has neither an images nor a TIF folder. */
+  roots: string[]
   /** Newest first, then by name. */
   pictures: GalleryEntry[]
 }
@@ -74,16 +80,17 @@ const byNewest = (a: PictureFile, b: PictureFile) =>
   (b.modifiedAt?.getTime() ?? 0) - (a.modifiedAt?.getTime() ?? 0) || a.name.localeCompare(b.name) || a.path.localeCompare(b.path)
 
 /**
- * The gallery of finished pictures (spec 031): every PNG and JPEG in the images folder, each
+ * The gallery of finished pictures (spec 031): every PNG, JPEG and TIFF in the images and TIF folders, each
  * matched by its name to the catalogue objects it shows, with a side panel on each object.
  * The window names a picture by its path, and only paths the folder listed are ever read.
  */
 export function makePictureGallery(deps: PictureGalleryDeps) {
   let index: Promise<ObjectNameIndex> | null = null
   const names = () => (index ??= deps.catalogue.namedObjects().then(objectNameIndex))
-  /** The paths last listed and the root they were listed under, so reading a thumbnail does not walk the folder again. */
-  let listed = new Map<string, PictureFile>()
-  let listedRoot: string | null = null
+  /** The paths last listed, with their kinds, and the roots they were listed under, so reading a thumbnail does not walk the folders again. */
+  let listed = new Map<string, PictureFile & { kind: PictureKind | null }>()
+  let listedRoots = ''
+  const rootsKey = (roots: string[]) => JSON.stringify(roots)
 
   const label = (idx: ObjectNameIndex, objectId: string): string => {
     const o = idx.objects.get(objectId)
@@ -91,7 +98,7 @@ export function makePictureGallery(deps: PictureGalleryDeps) {
     return parts.join(' · ') || objectId
   }
 
-  const entry = (idx: ObjectNameIndex, file: PictureFile): GalleryEntry => ({
+  const entry = (idx: ObjectNameIndex, file: PictureFile & { kind: PictureKind | null }): GalleryEntry => ({
     ...file,
     objects: readImageName(file.name, file.folders, idx).matches.map(m => ({
       objectId: m.objectId,
@@ -101,27 +108,30 @@ export function makePictureGallery(deps: PictureGalleryDeps) {
   })
 
   /**
-   * A picture of the last listing. Any other path is refused without walking the folder again, and
-   * so is every path once the root has changed since that listing (GAL-011).
+   * A picture of the last listing. Any other path is refused without walking the folders again, and
+   * so is every path once the roots have changed since that listing (GAL-011).
    */
-  const listedPicture = async (path: string): Promise<PictureFile> => {
+  const listedPicture = async (path: string): Promise<PictureFile & { kind: PictureKind | null }> => {
     const known = listed.get(path)
-    if (!known || (await deps.folder.root()) !== listedRoot) {
-      throw new PictureRefusedError('That picture is not in the images folder any more. Open the gallery again to see what is there.')
+    if (!known || rootsKey(await deps.folder.roots()) !== listedRoots) {
+      throw new PictureRefusedError('That picture is not in the images or TIF folder any more. Open the gallery again to see what is there.')
     }
     return known
   }
 
   return {
-    /** Every picture under the root with the objects its name names (GAL-001, GAL-003). */
+    /** Every picture under the roots with the objects its name names (GAL-001, GAL-003, GAL-014). */
     async browse(): Promise<GalleryListing> {
       // Each visit reads the catalogue afresh, so a target added since is matched.
       index = null
       // Without a root the folder lists nothing, so a path listed before is refused from now on.
-      const [root, files, idx] = await Promise.all([deps.folder.root(), deps.folder.list(), names()])
-      listed = new Map(files.map(f => [f.path, f]))
-      listedRoot = root
-      return { root, pictures: files.map(f => entry(idx, f)).sort(byNewest) }
+      const [roots, files, idx] = await Promise.all([deps.folder.roots(), deps.folder.list(), names()])
+      // One TIFF at a time: each may read its pixels the first time it is seen (GAL-015).
+      const kinds: (PictureFile & { kind: PictureKind | null })[] = []
+      for (const f of files) kinds.push({ ...f, kind: pictureKind(f.name, isTiffName(f.name) ? await deps.tones.linear(f) : null) })
+      listed = new Map(kinds.map(f => [f.path, f]))
+      listedRoots = rootsKey(roots)
+      return { roots, pictures: kinds.map(f => entry(idx, f)).sort(byNewest) }
     },
 
     /** The side panel of one picture (GAL-002, GAL-005 to GAL-010); refuses a path the folder did not list (GAL-011). */

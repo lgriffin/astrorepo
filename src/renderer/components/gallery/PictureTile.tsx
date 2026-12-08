@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { GALLERY_THUMB_WIDTH } from '@shared/gallery'
-import type { GalleryPictureView } from '@shared/types'
+import type { GalleryPictureKind, GalleryPictureView } from '@shared/types'
 import { usePicture } from './usePicture'
+import { Badge, type BadgeTone } from '../ui'
+
+/** A linear stack still has work to do; the words say which kind, the tone only helps (GAL-015, LF-006). */
+export const KIND_TONE: Record<GalleryPictureKind, BadgeTone> = { 'linear-stack': 'warning', 'processed-tiff': 'info', finished: 'success' }
 
 /** One picture in the gallery's grid (GAL-001): its thumbnail, loaded once it scrolls into view, and its caption. */
 export function PictureTile({ picture, onOpen }: { picture: GalleryPictureView; onOpen: () => void }): React.ReactElement {
@@ -39,7 +43,10 @@ export function PictureTile({ picture, onOpen }: { picture: GalleryPictureView; 
         )}
       </div>
       <div className="px-2.5 py-2">
-        <p className="text-xs font-medium text-astro-text truncate">{caption || picture.name}</p>
+        <div className="flex items-center gap-1.5">
+          <p className="flex-1 min-w-0 text-xs font-medium text-astro-text truncate">{caption || picture.name}</p>
+          {picture.kind && picture.kindLabel && <Badge tone={KIND_TONE[picture.kind]}>{picture.kindLabel}</Badge>}
+        </div>
         <p className="text-[11px] text-astro-muted truncate">{caption ? picture.name : picture.folder || picture.saved || ' '}</p>
       </div>
     </button>

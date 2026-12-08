@@ -2,8 +2,9 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { InMemoryObjectCatalogue, InMemoryPictureFolder, objectFacts } from '@astro/testkit'
-import { objectCatalogueContract, pictureFolderContract } from '@astro/testkit/contracts/picture-gallery.contract'
+import { InMemoryObjectCatalogue, InMemoryPictureFolder, InMemoryPictureTones, objectFacts } from '@astro/testkit'
+import { objectCatalogueContract, pictureFolderContract, pictureTonesContract } from '@astro/testkit/contracts/picture-gallery.contract'
+import { SqlitePictureTones } from '../../src/main/adapters/sqlite-picture-tones'
 import { MAX_FOLDER_DEPTH, MAX_UNSHRUNK_BYTES, NodePictureFolder } from '../../src/main/adapters/node-picture-folder'
 import { SqliteObjectCatalogue } from '../../src/main/adapters/sqlite-object-catalogue'
 import { seedFitsFile, seedFitsScan, seedTarget, setupTestDb, teardownTestDb } from '../helpers/setup'
@@ -24,40 +25,83 @@ const settings = (values: Record<string, string>) => (key: string) => values[key
 
 pictureFolderContract('in-memory', async seed => {
   const folder = new InMemoryPictureFolder()
-  folder.rootPath = seed.hasRoot ? '/home/images' : null
+  folder.home = seed.hasHome ? '/home' : null
+  folder.folders = [...seed.folders]
   for (const f of seed.files) folder.add(f.relative, { bytes: f.bytes, sizeBytes: f.bytes.length, modifiedAt: f.modifiedAt })
-  return { folder, root: folder.rootPath, pathOf: rel => folder.pathOf(rel) }
+  return { folder, roots: seed.hasHome ? seed.folders.map(f => `/home/${f}`) : [], pathOf: rel => folder.pathOf(rel) }
 })
 
 pictureFolderContract('Node', async seed => {
   const home = tempHome()
-  const root = path.join(home, 'images')
-  const pathOf = (rel: string) => path.join(root, ...rel.split('/'))
-  if (seed.hasRoot) fs.mkdirSync(root)
+  // The TIF folder as Leigh's drive and the Seestar name it, in capitals: the gallery finds it in any case.
+  const onDisk = (rel: string) => rel.replace(/^tif\//, 'TIF/')
+  const pathOf = (rel: string) => path.join(home, ...onDisk(rel).split('/'))
+  for (const f of seed.folders) fs.mkdirSync(pathOf(`${f}/`), { recursive: true })
   for (const f of seed.files) {
+    if (!seed.folders.includes(f.relative.split('/')[0])) continue
     fs.mkdirSync(path.dirname(pathOf(f.relative)), { recursive: true })
     fs.writeFileSync(pathOf(f.relative), f.bytes)
     const t = new Date(f.modifiedAt)
     fs.utimesSync(pathOf(f.relative), t, t)
   }
-  return { folder: new NodePictureFolder(settings(seed.hasRoot ? { home_folder_path: home } : {})), root: seed.hasRoot ? root : null, pathOf }
+  const roots = seed.hasHome ? seed.folders.map(f => path.join(home, onDisk(`${f}/`).slice(0, -1))) : []
+  return { folder: new NodePictureFolder(settings(seed.hasHome ? { home_folder_path: home } : {})), roots, pathOf }
+})
+
+pictureTonesContract('in-memory', async () => {
+  const tones = new InMemoryPictureTones()
+  return { tones, answer: (path, linear) => tones.answers.set(path, linear), measured: () => [...tones.measured] }
+})
+
+pictureTonesContract('SQLite', async () => {
+  const db = setupTestDb()
+  const answers = new Map<string, boolean | 'unreadable'>()
+  const measured: string[] = []
+  const tones = new SqlitePictureTones(db, async path => {
+    measured.push(path)
+    const answer = answers.get(path)
+    if (answer === undefined || answer === 'unreadable') throw new Error('The TIFF is compressed.')
+    return answer
+  }, { now: () => new Date('2026-12-08T12:00:00Z') })
+  return { tones, answer: (path, linear) => answers.set(path, linear), measured: () => [...measured] }
 })
 
 describe('NodePictureFolder', () => {
-  it('[LAY-004] [LAY-001] Given a pictures folder chosen in Settings, or one named Images, When the root is asked for, Then the gallery reads it', async () => {
+  it('[LAY-004] [LAY-001] [GAL-014] Given pictures and TIFF folders chosen in Settings, or ones named Images and Tif, When the roots are asked for, Then the gallery reads them, pictures first', async () => {
     const home = tempHome()
-    const chosen = tempHome()
-    expect(await new NodePictureFolder(settings({ home_folder_path: home, library_images_folder: chosen })).root()).toBe(chosen)
+    const pictures = tempHome()
+    const tifs = tempHome()
+    expect(await new NodePictureFolder(settings({ home_folder_path: home, library_images_folder: pictures, library_tif_folder: tifs })).roots()).toEqual([pictures, tifs])
     fs.mkdirSync(path.join(home, 'Images'))
-    expect(await new NodePictureFolder(settings({ home_folder_path: home })).root()).toBe(path.join(home, 'Images'))
+    fs.mkdirSync(path.join(home, 'Tif'))
+    expect(await new NodePictureFolder(settings({ home_folder_path: home })).roots()).toEqual([path.join(home, 'Images'), path.join(home, 'Tif')])
+    // One folder chosen for both is read once.
+    expect(await new NodePictureFolder(settings({ home_folder_path: home, library_images_folder: pictures, library_tif_folder: pictures })).roots()).toEqual([pictures])
   })
 
-  it('[GAL-012] Given a home folder without an images folder, or an images file that is not a folder, When asked, Then there is no root', async () => {
+  it('[GAL-012] Given a home folder without images or TIF folders, or with files of those names, When asked, Then there is no root', async () => {
     const home = tempHome()
-    expect(await new NodePictureFolder(settings({ home_folder_path: home })).root()).toBeNull()
+    expect(await new NodePictureFolder(settings({ home_folder_path: home })).roots()).toEqual([])
     fs.writeFileSync(path.join(home, 'images'), 'not a folder')
-    expect(await new NodePictureFolder(settings({ home_folder_path: home })).root()).toBeNull()
-    expect(await new NodePictureFolder(settings({ home_folder_path: '   ' })).root()).toBeNull()
+    fs.writeFileSync(path.join(home, 'TIF'), 'not a folder')
+    expect(await new NodePictureFolder(settings({ home_folder_path: home })).roots()).toEqual([])
+    expect(await new NodePictureFolder(settings({ home_folder_path: '   ' })).roots()).toEqual([])
+    expect(await new NodePictureFolder(settings({ home_folder_path: path.join(home, 'missing') })).roots()).toEqual([])
+  })
+
+  it('[GAL-014] Given a TIFF in the TIF folder, When read without a shrinker, Then the read says only the desktop app draws it; with one, the shrinker makes it', async () => {
+    const home = tempHome()
+    fs.mkdirSync(path.join(home, 'TIF'))
+    const file = path.join(home, 'TIF', 'M42.tif')
+    fs.writeFileSync(file, 'x')
+    await expect(new NodePictureFolder(settings({ home_folder_path: home })).read(file, 400)).rejects.toThrow(/only the desktop app draws/)
+    const asked: string[] = []
+    const folder = new NodePictureFolder(settings({ home_folder_path: home }), async p => {
+      asked.push(p)
+      return { data: 'small', mime: 'image/jpeg', width: null, height: null }
+    })
+    expect((await folder.read(file, 400)).data).toBe('small')
+    expect(asked).toEqual([file])
   })
 
   it('[GAL-001] Given folders deeper than the limit, When listed, Then pictures below the limit are not counted', async () => {
@@ -96,9 +140,9 @@ describe('NodePictureFolder', () => {
       return // Links need rights this machine does not give; nothing to check.
     }
     const folder = new NodePictureFolder(settings({ home_folder_path: home }))
-    expect(await folder.root()).toBeNull()
+    expect(await folder.roots()).toEqual([])
     expect(await folder.list()).toEqual([])
-    await expect(folder.read(path.join(home, 'images', 'secret.png'), 400)).rejects.toThrow(/no longer a picture in the images folder/)
+    await expect(folder.read(path.join(home, 'images', 'secret.png'), 400)).rejects.toThrow(/no longer a picture in the images or TIF folder/)
   })
 
   it('[GAL-011] Given a listed picture swapped for a link, a file outside the root, or a folder, When read, Then the read is refused and nothing is shrunk', async () => {
@@ -118,9 +162,9 @@ describe('NodePictureFolder', () => {
       shrunk.push(p)
       return { data: 'small', mime: 'image/jpeg', width: null, height: null }
     })
-    await expect(folder.read(swapped, 400)).rejects.toThrow(/no longer a picture in the images folder/)
-    await expect(folder.read(secret, 400)).rejects.toThrow(/no longer a picture in the images folder/)
-    await expect(folder.read(path.join(home, 'images', 'M42'), 400)).rejects.toThrow(/no longer a picture in the images folder/)
+    await expect(folder.read(swapped, 400)).rejects.toThrow(/no longer a picture in the images or TIF folder/)
+    await expect(folder.read(secret, 400)).rejects.toThrow(/no longer a picture in the images or TIF folder/)
+    await expect(folder.read(path.join(home, 'images', 'M42'), 400)).rejects.toThrow(/no longer a picture in the images or TIF folder/)
     await expect(folder.read(path.join(home, 'images', 'gone.png'), 400)).rejects.toThrow(/no longer there/)
     expect(shrunk).toEqual([])
   })
@@ -134,7 +178,7 @@ describe('NodePictureFolder', () => {
     const folder = new NodePictureFolder(settings(values))
     expect((await folder.read(file, 400)).data).toBe(Buffer.from('x').toString('base64'))
     delete values.home_folder_path
-    await expect(folder.read(file, 400)).rejects.toThrow(/no longer a picture in the images folder/)
+    await expect(folder.read(file, 400)).rejects.toThrow(/no longer a picture in the images or TIF folder/)
   })
 
   it('[NFR-021] Given a shrinker, When a picture is read, Then the shrinker makes it at the width asked', async () => {
@@ -151,7 +195,7 @@ describe('NodePictureFolder', () => {
     expect(asked).toEqual([[file, 400]])
   })
 
-  it('[NFR-021] Given a picture too large to send unshrunk or not a PNG or JPEG, When read without a shrinker, Then the read fails with a reason', async () => {
+  it('[NFR-021] Given a picture too large to send unshrunk or not a PNG, JPEG or TIFF, When read without a shrinker, Then the read fails with a reason', async () => {
     const home = tempHome()
     fs.mkdirSync(path.join(home, 'images'))
     const big = path.join(home, 'images', 'big.png')
@@ -161,7 +205,7 @@ describe('NodePictureFolder', () => {
     fs.writeFileSync(text, 'x')
     const folder = new NodePictureFolder(settings({ home_folder_path: home }))
     await expect(folder.read(big, 400)).rejects.toThrow(/too large/)
-    await expect(folder.read(text, 400)).rejects.toThrow(/not a PNG or JPEG/)
+    await expect(folder.read(text, 400)).rejects.toThrow(/not a PNG, JPEG or TIFF/)
   })
 })
 

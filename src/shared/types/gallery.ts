@@ -18,11 +18,18 @@ export interface GalleryPictureView {
   saved: string | null
   /** The objects its name names, as captions: "M31 · Andromeda Galaxy", with their designations. */
   objects: { id: string; label: string; designations: string[] }[]
+  /** What it is, for picking what to process (GAL-015); null for a TIFF that could not be read. */
+  kind: GalleryPictureKind | null
+  /** "Linear stack", "Processed TIFF" or "Finished picture"; null without a kind. */
+  kindLabel: string | null
 }
 
+/** Mirrors PictureKind in packages/domain/src/picture-kind.ts (a test keeps them equal). */
+export type GalleryPictureKind = 'linear-stack' | 'processed-tiff' | 'finished'
+
 export interface GalleryView {
-  /** The images folder shown; null when no home folder is set or it has no images folder. */
-  root: string | null
+  /** The folders shown, the pictures folder first, then the TIFF folder; empty when no home folder is set or it has neither. */
+  roots: string[]
   pictures: GalleryPictureView[]
 }
 

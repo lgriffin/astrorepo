@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import type { ObjectCatalogue, PictureFolder } from '@astro/application'
+import type { ObjectCatalogue, PictureFile, PictureFolder, PictureTones } from '@astro/application'
 
-/** A file under the gallery's root, by its path relative to the root ("M42/final.png"). */
+/** A file in the home folder, by its path relative to the home folder ("images/M42/final.png", "tif/M42.tif"). */
 export interface SeedPicture {
   relative: string
   bytes: string
@@ -10,59 +10,124 @@ export interface SeedPicture {
 
 export interface PictureFolderSeed {
   /** False when no home folder is set. */
-  hasRoot: boolean
+  hasHome: boolean
+  /** The gallery folders the home folder has ("images", "tif"). */
+  folders: string[]
   files: SeedPicture[]
 }
 
 export interface PictureFolderHarness {
   folder: PictureFolder
-  root: string | null
+  /** The full paths of the seeded gallery folders, images first. */
+  roots: string[]
   pathOf(relative: string): string
 }
 
 /** Every PictureFolder adapter must pass this suite. */
 export function pictureFolderContract(adapterName: string, setup: (seed: PictureFolderSeed) => Promise<PictureFolderHarness>): void {
   const files: SeedPicture[] = [
-    { relative: 'M31.png', bytes: 'andromeda', modifiedAt: '2026-10-01T20:00:00Z' },
-    { relative: 'M42/final.png', bytes: 'orion', modifiedAt: '2026-09-01T20:00:00Z' },
-    { relative: 'M42/v1/older.JPG', bytes: 'orion v1', modifiedAt: '2026-08-01T20:00:00Z' },
-    { relative: 'NGC7000.tif', bytes: 'tiff', modifiedAt: '2026-08-01T20:00:00Z' },
-    { relative: 'notes.txt', bytes: 'text', modifiedAt: '2026-08-01T20:00:00Z' },
-    { relative: '.thumbs/M31.png', bytes: 'hidden', modifiedAt: '2026-08-01T20:00:00Z' }
+    { relative: 'images/M31.png', bytes: 'andromeda', modifiedAt: '2026-10-01T20:00:00Z' },
+    { relative: 'images/M42/final.png', bytes: 'orion', modifiedAt: '2026-09-01T20:00:00Z' },
+    { relative: 'images/M42/v1/older.JPG', bytes: 'orion v1', modifiedAt: '2026-08-01T20:00:00Z' },
+    { relative: 'images/NGC7000.tif', bytes: 'tiff', modifiedAt: '2026-08-01T20:00:00Z' },
+    { relative: 'images/notes.txt', bytes: 'text', modifiedAt: '2026-08-01T20:00:00Z' },
+    { relative: 'images/.thumbs/M31.png', bytes: 'hidden', modifiedAt: '2026-08-01T20:00:00Z' },
+    { relative: 'tif/IC434.tif', bytes: 'horsehead', modifiedAt: '2026-07-01T20:00:00Z' },
+    { relative: 'tif/2025/M16.TIFF', bytes: 'eagle', modifiedAt: '2026-07-01T20:00:00Z' },
+    { relative: 'tif/IC434.fit', bytes: 'master', modifiedAt: '2026-07-01T20:00:00Z' }
   ]
+  const sorted = (rows: unknown[][]) => rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])))
 
   describe(`PictureFolder contract: ${adapterName}`, () => {
-    it('[GAL-001] Given PNG, JPEG and other files under the root, When listed, Then every PNG and JPEG comes back with its folders, size and time, and nothing else', async () => {
-      const h = await setup({ hasRoot: true, files })
-      expect(await h.folder.root()).toBe(h.root)
-      const listed = (await h.folder.list()).sort((a, b) => a.path.localeCompare(b.path))
-      expect(listed.map(p => [p.path, p.name, p.folders])).toEqual([
-        [h.pathOf('M31.png'), 'M31.png', []],
-        [h.pathOf('M42/final.png'), 'final.png', ['M42']],
-        [h.pathOf('M42/v1/older.JPG'), 'older.JPG', ['M42', 'v1']]
-      ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))))
+    it('[GAL-001] [GAL-014] Given PNG, JPEG, TIFF and other files in the images and TIF folders, When listed, Then every PNG, JPEG and TIFF comes back with its folders under its own root, size and time, and nothing else', async () => {
+      const h = await setup({ hasHome: true, folders: ['images', 'tif'], files })
+      expect(await h.folder.roots()).toEqual(h.roots)
+      const listed = await h.folder.list()
+      expect(sorted(listed.map(p => [p.path, p.name, p.folders]))).toEqual(sorted([
+        [h.pathOf('images/M31.png'), 'M31.png', []],
+        [h.pathOf('images/M42/final.png'), 'final.png', ['M42']],
+        [h.pathOf('images/M42/v1/older.JPG'), 'older.JPG', ['M42', 'v1']],
+        [h.pathOf('images/NGC7000.tif'), 'NGC7000.tif', []],
+        [h.pathOf('tif/IC434.tif'), 'IC434.tif', []],
+        [h.pathOf('tif/2025/M16.TIFF'), 'M16.TIFF', ['2025']]
+      ]))
       const m31 = listed.find(p => p.name === 'M31.png')!
       expect(m31.sizeBytes).toBe('andromeda'.length)
       expect(m31.modifiedAt?.toISOString()).toBe('2026-10-01T20:00:00.000Z')
     })
 
+    it('[GAL-014] Given a home folder with a TIF folder but no images folder, When listed, Then the TIF folder is the one root and its pictures are listed', async () => {
+      const h = await setup({ hasHome: true, folders: ['tif'], files: files.filter(f => f.relative.startsWith('tif/')) })
+      expect(await h.folder.roots()).toEqual(h.roots)
+      expect(h.roots).toHaveLength(1)
+      expect((await h.folder.list()).map(p => p.name).sort()).toEqual(['IC434.tif', 'M16.TIFF'])
+    })
+
     it('[GAL-012] Given no home folder, When listed, Then there is no root and nothing is listed', async () => {
-      const h = await setup({ hasRoot: false, files: [] })
-      expect(await h.folder.root()).toBeNull()
+      const h = await setup({ hasHome: false, folders: [], files: [] })
+      expect(await h.folder.roots()).toEqual([])
       expect(await h.folder.list()).toEqual([])
     })
 
     it('[NFR-021] Given a listed PNG, When read, Then its bytes come back as base64 with its type', async () => {
-      const h = await setup({ hasRoot: true, files })
-      const picture = await h.folder.read(h.pathOf('M31.png'), 400)
+      const h = await setup({ hasHome: true, folders: ['images', 'tif'], files })
+      const picture = await h.folder.read(h.pathOf('images/M31.png'), 400)
       expect(picture.mime).toBe('image/png')
       expect(Buffer.from(picture.data, 'base64').toString()).toBe('andromeda')
-      expect((await h.folder.read(h.pathOf('M42/v1/older.JPG'), 400)).mime).toBe('image/jpeg')
+      expect((await h.folder.read(h.pathOf('images/M42/v1/older.JPG'), 400)).mime).toBe('image/jpeg')
     })
 
     it('[GAL-013] Given a picture gone from disk, When read, Then the read fails with a reason', async () => {
-      const h = await setup({ hasRoot: true, files })
-      await expect(h.folder.read(h.pathOf('gone.png'), 400)).rejects.toThrow(/no longer there/)
+      const h = await setup({ hasHome: true, folders: ['images', 'tif'], files })
+      await expect(h.folder.read(h.pathOf('images/gone.png'), 400)).rejects.toThrow(/no longer there/)
+      await expect(h.folder.read(h.pathOf('tif/gone.tif'), 400)).rejects.toThrow(/no longer there/)
+    })
+  })
+}
+
+export interface PictureTonesHarness {
+  tones: PictureTones
+  /** Sets what reading a path's pixels finds: linear or not, or that it cannot be read. */
+  answer(path: string, linear: boolean | 'unreadable'): void
+  /** Every path whose pixels were read, in order. */
+  measured(): string[]
+}
+
+/** Every PictureTones adapter must pass this suite. */
+export function pictureTonesContract(adapterName: string, setup: () => Promise<PictureTonesHarness>): void {
+  const file = (path: string, sizeBytes = 100, modifiedAt: string | null = '2026-12-01T20:00:00Z'): PictureFile => ({
+    path, name: path.split('/').pop()!, folders: [], sizeBytes, modifiedAt: modifiedAt === null ? null : new Date(modifiedAt)
+  })
+
+  describe(`PictureTones contract: ${adapterName}`, () => {
+    it('[GAL-015] Given linear and processed TIFFs, When judged, Then each answer comes from its pixels', async () => {
+      const h = await setup()
+      h.answer('/tif/M42.tif', true)
+      h.answer('/tif/M31.tif', false)
+      expect(await h.tones.linear(file('/tif/M42.tif'))).toBe(true)
+      expect(await h.tones.linear(file('/tif/M31.tif'))).toBe(false)
+    })
+
+    it('[GAL-015] Given a TIFF judged before, When judged again unchanged, Then its pixels are not read again; once its size or time changes, they are', async () => {
+      const h = await setup()
+      h.answer('/tif/M42.tif', true)
+      await h.tones.linear(file('/tif/M42.tif'))
+      expect(await h.tones.linear(file('/tif/M42.tif'))).toBe(true)
+      expect(h.measured()).toEqual(['/tif/M42.tif'])
+      h.answer('/tif/M42.tif', false)
+      expect(await h.tones.linear(file('/tif/M42.tif', 200))).toBe(false)
+      expect(await h.tones.linear(file('/tif/M42.tif', 200, '2026-12-02T20:00:00Z'))).toBe(false)
+      expect(await h.tones.linear(file('/tif/M42.tif', 200, null))).toBe(false)
+      expect(await h.tones.linear(file('/tif/M42.tif', 200, null))).toBe(false)
+      expect(h.measured()).toEqual(['/tif/M42.tif', '/tif/M42.tif', '/tif/M42.tif', '/tif/M42.tif'])
+    })
+
+    it('[GAL-015] Given a TIFF that cannot be read, When judged twice, Then it is unknown and is not read again until it changes', async () => {
+      const h = await setup()
+      h.answer('/tif/broken.tif', 'unreadable')
+      expect(await h.tones.linear(file('/tif/broken.tif'))).toBeNull()
+      expect(await h.tones.linear(file('/tif/broken.tif'))).toBeNull()
+      expect(h.measured()).toEqual(['/tif/broken.tif'])
     })
   })
 }

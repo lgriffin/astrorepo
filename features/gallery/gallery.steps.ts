@@ -1,12 +1,13 @@
 import { expect } from 'vitest'
 import { makePictureGallery, type GalleryListing, type PictureDetails } from '@astro/application'
 import { MONTH_NAMES } from '@astro/domain'
-import { InMemoryObjectCatalogue, InMemoryPictureFolder, objectFacts } from '@astro/testkit'
+import { InMemoryObjectCatalogue, InMemoryPictureFolder, InMemoryPictureTones, objectFacts } from '@astro/testkit'
 import { defineSteps, type DataTable } from '@astro/testkit/bdd'
 
 class Gallery {
   readonly folder = new InMemoryPictureFolder()
   readonly catalogue = new InMemoryObjectCatalogue()
+  readonly tones = new InMemoryPictureTones()
   latitude: number | null = null
   listing: GalleryListing | null = null
   details: PictureDetails | null = null
@@ -15,7 +16,8 @@ class Gallery {
   readonly gallery = makePictureGallery({
     folder: this.folder,
     catalogue: this.catalogue,
-    planning: { site: async () => (this.latitude === null ? null : { latitudeDeg: this.latitude, longitudeDeg: 0, elevationM: 0 }) }
+    planning: { site: async () => (this.latitude === null ? null : { latitudeDeg: this.latitude, longitudeDeg: 0, elevationM: 0 }) },
+    tones: this.tones
   })
 
   pathOf(name: string): string {
@@ -40,6 +42,9 @@ export const gallerySteps = defineSteps(() => new Gallery(), ({ Given, When, The
   })
   Given('the images folder holds {string}', (w, picture: string) => {
     w.folder.add(picture)
+  })
+  Given('the TIF folder holds {string}', (w, picture: string) => {
+    w.folder.add(`tif/${picture}`)
   })
 
   When('I open the gallery', async w => {
