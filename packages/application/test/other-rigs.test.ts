@@ -221,8 +221,8 @@ describe('the filter to shoot tonight', () => {
       .add(target('M 101', { subs: [...subs(60, 300, '2026-04-01T21:00:00Z', { filter: 'L' }), ...subs(30, 300, '2026-04-02T21:00:00Z', { filter: 'R' }), ...subs(30, 300, '2026-04-03T21:00:00Z', { filter: 'G' }), ...subs(4, 300, '2026-04-04T21:00:00Z', { filter: 'B' })] }))
       .add(target('M 31', { subs: subs(12, 300, '2026-09-20T21:00:00Z', { filter: 'IRCUT' }) }))
     const positions = new InMemoryTargetPositions()
-      .add({ targetId: 'target-m-101', raHours: 14.05, decDeg: 54.35, objectType: 'galaxy' })
-      .add({ targetId: 'target-m-31', raHours: 0.71, decDeg: 41.27, objectType: 'galaxy' })
+      .add({ targetId: 'target-m-101', targetName: 'target-m-101', raHours: 14.05, decDeg: 54.35, objectType: 'galaxy' })
+      .add({ targetId: 'target-m-31', targetName: 'target-m-31', raHours: 0.71, decDeg: 41.27, objectType: 'galaxy' })
     const plan = await makePlanForward({
       frames,
       positions,

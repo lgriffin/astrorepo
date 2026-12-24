@@ -1,6 +1,7 @@
 import type { MessierMonth, MessierMosaic, MessierTile, TileDrawing } from '@astro/application'
 import { MESSIER_FILTERS, showsUnder, type MessierOutlook, type MessierState } from '@astro/domain'
 import type { MessierMonthView, MessierMosaicView, MessierOutlookView, MessierPictureView, MessierTileView } from '@shared/types'
+import { toUpTimesView } from './horizon-presenter'
 import { formatDuration, plural } from './stacking-suggestion-presenter'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -27,16 +28,16 @@ const hours = (h: number) => formatDuration(Math.round(h * 3600))
 export function toOutlookView(o: MessierOutlook): MessierOutlookView {
   switch (o.kind) {
     case 'tonight': {
-      const parts = [`Up for ${hours(o.hours)} above 30° tonight.`]
+      const parts = [`Up for ${hours(o.hours)} above your horizon tonight.`]
       parts.push(o.moonSeparationDeg === null ? 'The moon is down while it is up.' : `The moon comes within ${o.moonSeparationDeg}°.`)
       if (o.closesInDays !== null) parts.push(`Its season closes in ${plural(o.closesInDays, 'day')}.`)
-      return { kind: 'tonight', short: `Up tonight · ${hours(o.hours)}`, long: parts.join(' ') }
+      return { kind: 'tonight', short: `Up tonight · ${hours(o.hours)}`, long: parts.join(' '), ...(o.times ? { times: toUpTimesView(o.times) } : {}) }
     }
     case 'moon':
       return {
         kind: 'moon',
         short: 'Up tonight, moon too bright',
-        long: `Up for ${hours(o.hours)} above 30° tonight, but the moon is too bright for it. A dark night suits it better, or a dual-band filter for a nebula.`
+        long: `Up for ${hours(o.hours)} above your horizon tonight, but the moon is too bright for it. A dark night suits it better, or a dual-band filter for a nebula.`
       }
     case 'later':
       return {
@@ -45,7 +46,7 @@ export function toOutlookView(o: MessierOutlook): MessierOutlookView {
         long: o.fromMonth === o.bestMonth ? `In season in ${monthName(o.bestMonth)}.` : `In season from ${monthName(o.fromMonth)}, best in ${monthName(o.bestMonth)}.`
       }
     default:
-      return { kind: 'never', short: 'Too low from your site', long: 'It never clears 30° for an hour of darkness from your site in the next 12 months.' }
+      return { kind: 'never', short: 'Too low from your site', long: 'It never clears your horizon for an hour of darkness from your site in the next 12 months.' }
   }
 }
 

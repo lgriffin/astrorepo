@@ -2,6 +2,8 @@ import React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { targetLink } from '@shared/navigation'
 import type { MessierTileView } from '@shared/types'
+import { upTimesLine } from '@shared/up-times'
+import { localTime } from '../../local-time'
 import { Card, LinkButton } from '../common/Card'
 import { DETAIL_WIDTH, usePicture } from './pictures'
 import { OUTLOOK_TONE } from './MosaicTile'
@@ -27,6 +29,7 @@ export function TileDetails({ tile, onClose }: { tile: MessierTileView; onClose:
       </p>
       {picture.status === 'shown' && <p className="text-xs text-astro-muted mt-1">Showing {picture.name}{tile.picture?.kind === 'master' ? ', a stacked master' : ''}.</p>}
       {tile.outlook && <p className={`text-sm mt-2 ${OUTLOOK_TONE[tile.outlook.kind]}`}>{tile.outlook.long}</p>}
+      {tile.outlook?.times && <p className="mt-1 text-sm text-astro-text tabular-nums">{upTimesLine(tile.outlook.times, localTime)}.</p>}
       {tile.months.length > 0 && (
         <div className="mt-3">
           <p className="text-xs text-astro-muted mb-1">Usable hours per night, month by month</p>

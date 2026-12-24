@@ -121,12 +121,12 @@ describe('the filter for tonight', () => {
   it('[RIG-010] Given a capture with a filter suggestion, When shown on Home and in tonight\'s plan, Then the title and the line name that filter', () => {
     const action: NextAction = { kind: 'capture', id: 'capture:t:2026-09-29', targetId: 't', targetName: 'NGC 6888', night: '2026-09-29', usableHours: 5, moonSeparationDeg: 60, closesInDays: null, shortOfGoalSec: null, channel: { filter: 'OIII', haveSec: 2400, leadFilter: 'Ha', leadSec: 21600 }, filter: suggestion() }
     const rec = toNextActionRecommendation(action)
-    expect(rec.title).toBe('NGC 6888 · shoot tonight in OIII, 5 h above 30°')
+    expect(rec.title).toBe('NGC 6888 · shoot tonight in OIII, 5 h above your horizon')
     expect(rec.description).toContain('Narrowband while the moon is bright: capture OIII')
     expect(rec.description).not.toContain('Capture OIII: it has')
     const tonight: TonightPlan = { night: '2026-09-29', darkStart: new Date(), darkEnd: new Date(), darkness: 'astronomical', moonIllumination: 0.9, moonUp: true, brightMoon: true, noFilterForBrightMoon: false, choices: [{ targetId: 't', targetName: 'NGC 6888', usableHours: 5, moonSeparationDeg: 60, shortOfGoalSec: null, channel: null, filter: suggestion() }] }
     const view = toForwardPlanView({ status: 'ok', site: { latitudeDeg: 51.5, longitudeDeg: 0, elevationM: 0 }, tonight, closing: [], windows: [], seasons: [] })
-    expect(view.status === 'ok' && view.tonight?.choices[0].detail).toBe('5 h above 30°, moon 60° away. Narrowband while the moon is bright: capture OIII, it has 40 m against 6 h of Ha.')
+    expect(view.status === 'ok' && view.tonight?.choices[0].detail).toBe('5 h above your horizon, moon 60° away. Narrowband while the moon is bright: capture OIII, it has 40 m against 6 h of Ha.')
   })
 })
 

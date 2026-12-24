@@ -12,6 +12,13 @@ Each entry links its spec, where the EARS requirements live, and its pull reques
 ## [Unreleased]
 
 ### Added
+- **Your horizon** (spec 050): Settings, Your site takes a lowest altitude and a skyline of your roofs
+  and trees, drawn, typed or read from a `.hrz` horizon file, and exports one. Every plan keeps to it
+  in place of 30° all round.
+- **When each target is up** (spec 050): Home, Shoot tonight, the Messier mosaic and the Sky planner
+  say from when to when a target clears your horizon tonight and when it is highest. The Sky planner's
+  list covers every target that is up on the night picked, found by name, and its times are now in
+  local time instead of UTC.
 - **Night report** (spec 049): Data, Night report splits a night's captured time into usable, cloud
   or haze, bright sky, trailed and soft, target by target, and lists the stretches with no frames and
   the likely reason. Home shows the latest night for three days after it. The idea comes from

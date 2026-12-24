@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { PageContainer } from '../components/common/PageContainer'
 import { Card, EmptyState, LinkButton } from '../components/common/Card'
 import { useNavigate } from 'react-router-dom'
@@ -7,10 +7,17 @@ import { StatCard } from '../components/common/StatCard'
 import { invoke } from '../hooks/useIPC'
 import { SeasonsTable } from '../components/cockpit/SeasonsTable'
 import { MosaicPlanner } from '../components/sky/MosaicPlanner'
-import type { AltitudePoint, BestTargetTonight, ForwardPlanView, MoonInfo, TwilightTimes, MonthlyVisibility } from '@shared/types'
+import type { AltitudePoint, ForwardPlanView, MoonInfo, TwilightTimes, MonthlyVisibility, UpTonightView } from '@shared/types'
+import { findByName, upWindows } from '@shared/up-times'
 import { tokenColor } from '../theme'
-import { Explain, Loading } from '../components/ui'
+import { localTime } from '../local-time'
+import { Explain, Input, Loading } from '../components/ui'
 import { pressable } from '../components/ui/pressable'
+
+const clockOr = (iso: string | null): string => (iso ? localTime(iso) : '—')
+
+/** Rows shown at once; finding a target by name looks through them all. */
+const UP_ROWS = 20
 
 function AltitudeChart({ data }: { data: AltitudePoint[] }): React.ReactElement {
   if (data.length < 2) return <p className="text-astro-muted text-sm">No altitude data available</p>
@@ -37,7 +44,8 @@ function AltitudeChart({ data }: { data: AltitudePoint[] }): React.ReactElement 
   const pathD = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ')
 
   const horizonY = padT + chartH - ((0 - minAlt) / range) * chartH
-  const alt30Y = padT + chartH - ((30 - minAlt) / range) * chartH
+  // What it must clear at each moment: the skyline at its bearing, or the lowest altitude (SKL-007).
+  const limitLine = data.map((d, i) => `${points[i].x},${padT + chartH - ((d.limit - minAlt) / range) * chartH}`).join(' ')
 
   const gridAlts = [0, 15, 30, 45, 60, 75, 90].filter(a => a >= minAlt)
 
@@ -55,7 +63,7 @@ function AltitudeChart({ data }: { data: AltitudePoint[] }): React.ReactElement 
 
       <rect x={padL} y={horizonY} width={chartW} height={padT + chartH - horizonY} fill={tokenColor('danger')} opacity={0.05} />
       <line x1={padL} y1={horizonY} x2={w - padR} y2={horizonY} stroke={tokenColor('danger')} strokeWidth={1} strokeDasharray="4,4" opacity={0.5} />
-      <line x1={padL} y1={alt30Y} x2={w - padR} y2={alt30Y} stroke={tokenColor('success')} strokeWidth={0.5} strokeDasharray="4,4" opacity={0.3} />
+      <polyline points={limitLine} fill="none" stroke={tokenColor('success')} strokeWidth={1} strokeDasharray="4,4" opacity={0.7} />
 
       <polyline points={points.map(p => `${p.x},${p.y}`).join(' ')} fill="none" stroke={tokenColor('accent')} strokeWidth={2} />
 
@@ -69,7 +77,7 @@ function AltitudeChart({ data }: { data: AltitudePoint[] }): React.ReactElement 
       {/* Time labels - every 2 hours */}
       {points.filter((_, i) => i % 8 === 0).map((p, i) => (
         <text key={i} x={p.x} y={h - 5} textAnchor="middle" className="text-[8px] fill-astro-muted">
-          {p.time.slice(11, 16)}
+          {localTime(p.time)}
         </text>
       ))}
     </svg>
@@ -129,10 +137,14 @@ export function SkyPlanner(): React.ReactElement {
   const [lat, setLat] = useState<number | null>(null)
   const [lon, setLon] = useState<number | null>(null)
   const [elevation, setElevation] = useState<number>(0)
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+  // Null until the user picks a night: then the list says which one tonight is, as Home does.
+  const [picked, setPicked] = useState<string | null>(null)
   const [locationLoaded, setLocationLoaded] = useState(false)
 
-  const [bestTargets, setBestTargets] = useState<BestTargetTonight[]>([])
+  const [up, setUp] = useState<Extract<UpTonightView, { status: 'ok' }> | null>(null)
+  const [upFailed, setUpFailed] = useState(false)
+  const [find, setFind] = useState('')
+  const date = picked ?? up?.night ?? new Date().toISOString().slice(0, 10)
   const [moonInfo, setMoonInfo] = useState<MoonInfo | null>(null)
   const [twilight, setTwilight] = useState<TwilightTimes | null>(null)
   const [selectedTarget, setSelectedTarget] = useState<string | null>(null)
@@ -157,27 +169,36 @@ export function SkyPlanner(): React.ReactElement {
     loadLocation()
   }, [loadLocation])
 
-  const loadSkyData = useCallback(async () => {
-    if (lat === null || lon === null) return
+  // The newest request wins, so a slow answer for another night never replaces it.
+  const upRequest = useRef(0)
+  const loadUp = useCallback(() => {
+    const request = ++upRequest.current
     setLoading(true)
+    setUpFailed(false)
+    invoke<UpTonightView>('sky:up-tonight', picked ? { night: picked } : {})
+      .then(v => { if (request === upRequest.current) setUp(v.status === 'ok' ? v : null) })
+      .catch(() => { if (request === upRequest.current) setUpFailed(true) })
+      .finally(() => { if (request === upRequest.current) setLoading(false) })
+  }, [picked])
 
-    const [targets, moon, tw] = await Promise.all([
-      invoke<{ targets: BestTargetTonight[] }>('sky:best-tonight', { lat, lon, elevation }).then(r => r.targets),
-      invoke<MoonInfo>('sky:moon-info', { date }),
-      invoke<TwilightTimes>('sky:twilight', { date, lat, lon, elevation })
-    ])
-
-    setBestTargets(targets)
-    setMoonInfo(moon)
-    setTwilight(tw)
-    setLoading(false)
-  }, [lat, lon, elevation, date])
+  const siteSet = locationLoaded && lat !== null && lon !== null
+  useEffect(() => {
+    if (siteSet) loadUp()
+  }, [siteSet, loadUp])
 
   useEffect(() => {
-    if (locationLoaded && lat !== null && lon !== null) {
-      loadSkyData()
-    }
-  }, [locationLoaded, loadSkyData, lat, lon])
+    if (!siteSet) return
+    let current = true
+    void Promise.all([
+      invoke<MoonInfo>('sky:moon-info', { date }),
+      invoke<TwilightTimes>('sky:twilight', { date, lat, lon, elevation })
+    ]).then(([moon, tw]) => {
+      if (!current) return
+      setMoonInfo(moon)
+      setTwilight(tw)
+    })
+    return () => { current = false }
+  }, [siteSet, lat, lon, elevation, date])
 
   // The season plan reads the saved site, so it reloads on load and after each save, not on every edit.
   const loadPlan = useCallback(() => {
@@ -226,7 +247,8 @@ export function SkyPlanner(): React.ReactElement {
     )
   }
 
-  const selectedName = bestTargets.find(t => t.targetId === selectedTarget)?.targetName
+  const found = findByName(up?.targets ?? [], find)
+  const selectedName = up?.targets.find(t => t.targetId === selectedTarget)?.targetName
 
   return (
     <PageContainer
@@ -238,7 +260,7 @@ export function SkyPlanner(): React.ReactElement {
             type="date"
             aria-label="Night of"
             value={date}
-            onChange={e => setDate(e.target.value)}
+            onChange={e => setPicked(e.target.value || null)}
             className="px-3 py-1.5 bg-astro-bg border border-astro-border rounded text-sm text-astro-text focus:outline-hidden focus:border-astro-accent"
           />
         </div>
@@ -265,10 +287,10 @@ export function SkyPlanner(): React.ReactElement {
             {twilight && (
               <>
                 {twilight.astronomicalDusk && (
-                  <StatCard label="Astro dusk" value={twilight.astronomicalDusk.slice(11, 16)} compact />
+                  <StatCard label="Astro dusk" value={localTime(twilight.astronomicalDusk)} compact />
                 )}
                 {twilight.astronomicalDawn && (
-                  <StatCard label="Astro dawn" value={twilight.astronomicalDawn.slice(11, 16)} compact />
+                  <StatCard label="Astro dawn" value={localTime(twilight.astronomicalDawn)} compact />
                 )}
               </>
             )}
@@ -283,35 +305,35 @@ export function SkyPlanner(): React.ReactElement {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
                 <span className="text-astro-muted text-xs">Sunset</span>
-                <p className="text-astro-text">{twilight.sunset?.slice(11, 16) ?? '—'}</p>
+                <p className="text-astro-text">{clockOr(twilight.sunset)}</p>
               </div>
               <div>
                 <span className="text-astro-muted text-xs">Civil Dusk</span>
-                <p className="text-astro-text">{twilight.civilDusk?.slice(11, 16) ?? '—'}</p>
+                <p className="text-astro-text">{clockOr(twilight.civilDusk)}</p>
               </div>
               <div>
                 <span className="text-astro-muted text-xs">Nautical Dusk</span>
-                <p className="text-astro-text">{twilight.nauticalDusk?.slice(11, 16) ?? '—'}</p>
+                <p className="text-astro-text">{clockOr(twilight.nauticalDusk)}</p>
               </div>
               <div>
                 <span className="text-astro-muted text-xs">Astronomical Dusk</span>
-                <p className="text-astro-text">{twilight.astronomicalDusk?.slice(11, 16) ?? '—'}</p>
+                <p className="text-astro-text">{clockOr(twilight.astronomicalDusk)}</p>
               </div>
               <div>
                 <span className="text-astro-muted text-xs">Astronomical Dawn</span>
-                <p className="text-astro-text">{twilight.astronomicalDawn?.slice(11, 16) ?? '—'}</p>
+                <p className="text-astro-text">{clockOr(twilight.astronomicalDawn)}</p>
               </div>
               <div>
                 <span className="text-astro-muted text-xs">Nautical Dawn</span>
-                <p className="text-astro-text">{twilight.nauticalDawn?.slice(11, 16) ?? '—'}</p>
+                <p className="text-astro-text">{clockOr(twilight.nauticalDawn)}</p>
               </div>
               <div>
                 <span className="text-astro-muted text-xs">Civil Dawn</span>
-                <p className="text-astro-text">{twilight.civilDawn?.slice(11, 16) ?? '—'}</p>
+                <p className="text-astro-text">{clockOr(twilight.civilDawn)}</p>
               </div>
               <div>
                 <span className="text-astro-muted text-xs">Sunrise</span>
-                <p className="text-astro-text">{twilight.sunrise?.slice(11, 16) ?? '—'}</p>
+                <p className="text-astro-text">{clockOr(twilight.sunrise)}</p>
               </div>
             </div>
           </div>
@@ -320,13 +342,20 @@ export function SkyPlanner(): React.ReactElement {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Best Targets */}
           <div className="lg:col-span-2 bg-astro-surface border border-astro-border rounded-lg p-4">
-            <h2 className="text-base font-semibold text-astro-text mb-3">
-              Best targets tonight
-            </h2>
-            {loading ? (
-              <p className="text-astro-muted text-sm">Computing visibility...</p>
-            ) : bestTargets.length === 0 ? (
-              <p className="text-astro-muted text-sm">No targets with coordinates found. Add RA/Dec to your targets to see visibility data.</p>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-astro-text">{picked ? 'Up that night' : 'Up tonight'}</h2>
+              <Input aria-label="Find a target" placeholder="Find a target, such as M42" value={find} onChange={e => setFind(e.target.value)} className="max-w-56" />
+            </div>
+            {upFailed ? (
+              <p className="text-astro-muted text-sm">Could not work out what is up. <LinkButton onClick={loadUp}>Try again</LinkButton></p>
+            ) : loading && !up ? (
+              <Loading label="Working out what is up" />
+            ) : !up?.dark ? (
+              <p className="text-astro-muted text-sm">The sky does not get dark enough that night.</p>
+            ) : found.length === 0 ? (
+              <p className="text-astro-muted text-sm">
+                {find.trim() ? 'No target of that name clears your horizon in the dark that night.' : 'Nothing clears your horizon in the dark that night.'}
+              </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -334,36 +363,34 @@ export function SkyPlanner(): React.ReactElement {
                     <tr className="border-b border-astro-border text-left">
                       <th className="pb-2 pr-3 text-astro-muted font-medium">Target</th>
                       <th className="pb-2 pr-3 text-astro-muted font-medium">Type</th>
-                      <th className="pb-2 pr-3 text-astro-muted font-medium text-right">Max Alt</th>
-                      <th className="pb-2 pr-3 text-astro-muted font-medium text-right">Transit</th>
-                      <th className="pb-2 text-astro-muted font-medium text-right">Hours &gt;30°</th>
+                      <th className="pb-2 pr-3 text-astro-muted font-medium">Up in the dark</th>
+                      <th className="pb-2 pr-3 text-astro-muted font-medium text-right">Highest</th>
+                      <th className="pb-2 text-astro-muted font-medium text-right">Hours</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {bestTargets.map((t, i) => (
+                  <tbody className="tabular-nums">
+                    {found.slice(0, UP_ROWS).map(t => (
                       <tr
                         key={t.targetId}
                         {...pressable(() => loadTargetDetail(t.targetId), { row: true })}
                         className={`border-b border-astro-border/50 cursor-pointer hover:bg-astro-bg/50 transition-colors ${selectedTarget === t.targetId ? 'bg-astro-accent/10' : ''}`}
                       >
                         <td className="py-2 pr-3 text-astro-text">
-                          <span className="text-astro-accent mr-2 text-xs">#{i + 1}</span>
                           {t.targetName}
+                          {t.messier && t.messier !== t.targetName && <span className="ml-2 text-xs text-astro-muted">{t.messier}</span>}
                         </td>
                         <td className="py-2 pr-3 text-astro-muted text-xs capitalize">{t.objectType.replace(/_/g, ' ')}</td>
-                        <td className="py-2 pr-3 text-right">
-                          <span className={t.maxAltitude >= 30 ? 'text-astro-success' : t.maxAltitude >= 15 ? 'text-astro-warning' : 'text-astro-danger'}>
-                            {t.maxAltitude.toFixed(1)}°
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3 text-astro-text text-right">
-                          {t.transitTime?.slice(11, 16) ?? '—'}
-                        </td>
-                        <td className="py-2 text-astro-text text-right">{t.hoursAbove30.toFixed(1)}</td>
+                        <td className="py-2 pr-3 text-astro-text">{upWindows(t.times, localTime)}</td>
+                        <td className="py-2 pr-3 text-astro-text text-right whitespace-nowrap">{localTime(t.times.highestAt)} at {t.times.highestDeg}°</td>
+                        <td className="py-2 text-astro-text text-right">{t.hours.toFixed(1)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                <p className="mt-2 text-xs text-astro-muted">
+                  {found.length > UP_ROWS ? `${UP_ROWS} of ${found.length}, Messier objects first and the highest first. Find any other by name. ` : ''}
+                  Above <a href={`#${settingsLink('location')}`} className="text-astro-accent hover:underline">your horizon</a> between {localTime(up.dark.start)} and {localTime(up.dark.end)}, in this screen&rsquo;s time.
+                </p>
               </div>
             )}
           </div>

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { FakeEphemeris, gmstHours, InMemoryPlanningSettings, InMemorySkyQualitySettings, InMemoryTargetPositions } from '@astro/testkit'
-import { ephemerisContract, planningSettingsContract, siteWriterContract, skyQualitySettingsContract, targetPositionsContract, london } from '@astro/testkit/contracts/sky.contract'
+import { ephemerisContract, horizonSettingsContract, planningSettingsContract, siteWriterContract, skyQualitySettingsContract, targetPositionsContract, london } from '@astro/testkit/contracts/sky.contract'
 import { AstronomyEngineEphemeris } from '../../src/main/adapters/astronomy-engine-ephemeris'
-import { NARROWBAND_KEY, SITE_KEYS, SqlitePlanningSettings, SqliteSkyQualitySettings, SqliteTargetPositions } from '../../src/main/adapters/sqlite-planning'
+import { HORIZON_KEY, NARROWBAND_KEY, SITE_KEYS, SqlitePlanningSettings, SqliteSkyQualitySettings, SqliteTargetPositions } from '../../src/main/adapters/sqlite-planning'
 import { SKY_QUALITY_KEYS } from '@astro/domain'
 import { setupTestDb, seedTarget, teardownTestDb } from '../helpers/setup'
 
@@ -33,14 +33,18 @@ planningSettingsContract('SQLite', seed => {
 })
 
 siteWriterContract('in-memory', () => new InMemoryPlanningSettings(london))
-siteWriterContract('SQLite', () => {
+const sqliteAtLondon = () => {
   const db = setupTestDb()
   const set = db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)')
   set.run(SITE_KEYS.latitude, String(london.latitudeDeg))
   set.run(SITE_KEYS.longitude, String(london.longitudeDeg))
   set.run(SITE_KEYS.elevation, String(london.elevationM))
   return new SqlitePlanningSettings(db)
-})
+}
+siteWriterContract('SQLite', sqliteAtLondon)
+
+horizonSettingsContract('in-memory', () => new InMemoryPlanningSettings(london))
+horizonSettingsContract('SQLite', sqliteAtLondon)
 
 skyQualitySettingsContract('in-memory', seed => new InMemorySkyQualitySettings(seed.bortle ?? null, seed.sqm ?? null))
 
@@ -56,7 +60,9 @@ skyQualitySettingsContract('SQLite', seed => {
 
 targetPositionsContract('SQLite', seed => {
   const db = setupTestDb()
-  for (const p of seed) seedTarget(db, { id: p.targetId, canonicalName: p.targetId, raHours: p.raHours, decDegrees: p.decDeg, objectType: p.objectType })
+  for (const p of seed) seedTarget(db, { id: p.targetId, canonicalName: p.targetName, raHours: p.raHours, decDegrees: p.decDeg, objectType: p.objectType })
+  const alias = db.prepare('INSERT INTO target_aliases (id, target_id, alias) VALUES (?, ?, ?)')
+  for (const p of seed) p.aliases?.forEach(a => alias.run(a, p.targetId, a))
   seedTarget(db, { id: 'target-no-coordinates', canonicalName: 'Custom' })
   return new SqliteTargetPositions(db)
 })
@@ -79,6 +85,21 @@ describe('SQLite planning settings', () => {
     set.run(SITE_KEYS.latitude, '51.5')
     set.run(SITE_KEYS.longitude, '-0.13')
     expect(await new SqlitePlanningSettings(db).site()).toEqual({ latitudeDeg: 51.5, longitudeDeg: -0.13, elevationM: 0 })
+  })
+})
+
+describe('SQLite horizon settings', () => {
+  it('[SKL-002] Given a saved horizon that cannot be read, When the site is read, Then the invalid part is not used and the site still is', async () => {
+    const db = setupTestDb()
+    const set = db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)')
+    set.run(SITE_KEYS.latitude, '51.5')
+    set.run(SITE_KEYS.longitude, '-0.13')
+    const settings = new SqlitePlanningSettings(db)
+    for (const broken of ['not json', 'null', '7', '{"lowestAltitudeDeg":"high","skyline":"flat"}', '{"skyline":[{"bearingDeg":400,"altitudeDeg":5}]}', '{"skyline":[null]}', '{"lowestAltitudeDeg":95}']) {
+      set.run(HORIZON_KEY, broken)
+      expect(await settings.horizon(), broken).toEqual({ lowestAltitudeDeg: null, skyline: [] })
+      expect(await settings.site(), broken).toEqual({ latitudeDeg: 51.5, longitudeDeg: -0.13, elevationM: 0 })
+    }
   })
 })
 

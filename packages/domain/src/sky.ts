@@ -6,11 +6,14 @@
 
 import type { ChannelGap, FilterTotal } from './stacking-advice'
 import { suggestFilter, type FilterSuggestion } from './mono-filters'
+import { skylineAltitudeDeg, type HorizonLimits } from './skyline'
 
 export interface Site {
   latitudeDeg: number
   longitudeDeg: number
   elevationM: number
+  /** How low the user can shoot here; the policy's altitude all round when not set (SKL-001). */
+  horizon?: HorizonLimits
 }
 
 export interface SkyTarget {
@@ -55,7 +58,7 @@ export interface NightSky {
 }
 
 export interface PlanningPolicy {
-  /** A target counts as observable above this altitude. */
+  /** A target counts as observable above this altitude, unless the site sets its own. */
   minAltitudeDeg: number
   /** A night is in season for a target when it offers at least this many usable hours. */
   minUsableHours: number
@@ -86,6 +89,35 @@ export function altitudeDeg(latitudeDeg: number, lstHours: number, raHours: numb
   return Math.asin(Math.max(-1, Math.min(1, sinAlt))) / RAD
 }
 
+/** Bearing of a J2000 position from the site at a local sidereal time: degrees from north through east. */
+export function bearingDeg(latitudeDeg: number, lstHours: number, raHours: number, decDeg: number): number {
+  const hourAngle = (lstHours - raHours) * 15 * RAD
+  const lat = latitudeDeg * RAD
+  const dec = decDeg * RAD
+  const east = -Math.sin(hourAngle) * Math.cos(dec)
+  const north = Math.sin(dec) * Math.cos(lat) - Math.cos(dec) * Math.cos(hourAngle) * Math.sin(lat)
+  return (Math.atan2(east, north) / RAD + 360) % 360
+}
+
+/** The lowest altitude the user shoots at, whatever stands round the site. */
+export function lowestAltitudeDeg(site: Site, policy = DEFAULT_PLANNING_POLICY): number {
+  return site.horizon?.lowestAltitudeDeg ?? policy.minAltitudeDeg
+}
+
+/** How high a target must stand at a bearing to be shot: the higher of the lowest altitude and the skyline there. */
+export function horizonLimitDeg(site: Site, bearing: number, policy = DEFAULT_PLANNING_POLICY): number {
+  return Math.max(lowestAltitudeDeg(site, policy), skylineAltitudeDeg(site.horizon?.skyline ?? [], bearing))
+}
+
+/** Whether a target is above the user's horizon: over the lowest altitude and over the skyline at its bearing (SKL-001). */
+export function clearsHorizon(site: Site, lstHours: number, target: Pick<SkyTarget, 'raHours' | 'decDeg'>, policy = DEFAULT_PLANNING_POLICY): boolean {
+  const altitude = altitudeDeg(site.latitudeDeg, lstHours, target.raHours, target.decDeg)
+  if (altitude < lowestAltitudeDeg(site, policy)) return false
+  const skyline = site.horizon?.skyline ?? []
+  // The bearing is only worked out when there is a skyline to compare with: a year of nights calls this often.
+  return skyline.length === 0 || altitude >= skylineAltitudeDeg(skyline, bearingDeg(site.latitudeDeg, lstHours, target.raHours, target.decDeg))
+}
+
 /** Angle between two sky positions, in degrees. */
 export function separationDeg(ra1Hours: number, dec1Deg: number, ra2Hours: number, dec2Deg: number): number {
   const d1 = dec1Deg * RAD
@@ -95,7 +127,7 @@ export function separationDeg(ra1Hours: number, dec1Deg: number, ra2Hours: numbe
 }
 
 /**
- * Hours the target spends above the minimum altitude during the night's dark window. Each sample
+ * Hours the target spends above the user's horizon during the night's dark window. Each sample
  * stands for the step after it, cut off at the end of darkness, so a window that is not a whole
  * number of steps is not overcounted.
  */
@@ -104,10 +136,62 @@ export function usableHours(night: NightSky, site: Site, target: Pick<SkyTarget,
   const endMs = night.darkEnd.getTime()
   let ms = 0
   for (const s of night.samples) {
-    if (altitudeDeg(site.latitudeDeg, s.lstHours, target.raHours, target.decDeg) < policy.minAltitudeDeg) continue
+    if (!clearsHorizon(site, s.lstHours, target, policy)) continue
     ms += Math.max(0, Math.min(stepMs, endMs - s.at.getTime()))
   }
   return Math.round((ms / (3600 * 1000)) * 100) / 100
+}
+
+/** A stretch of the night. */
+export interface UpWindow {
+  start: Date
+  end: Date
+}
+
+/** When a target can be shot on a night, to the minute (SKL-005). */
+export interface UpTimes {
+  /** In order; more than one when something on the skyline hides the target part way. */
+  windows: UpWindow[]
+  /** When it stands highest while it can be shot. */
+  highest: { at: Date; altitudeDeg: number }
+  hours: number
+}
+
+const MINUTE_MS = 60 * 1000
+const SIDEREAL_HOURS_PER_MS = 1.0027379 / (3600 * 1000)
+/** Something that hides a target for no longer than this, such as a pole, does not split its window. */
+const BRIEF_GAP_MIN = 5
+
+/**
+ * The stretches of the dark window when a target is above the user's horizon, or null when it never
+ * is. Walked minute by minute, with sidereal time carried on from the sample before.
+ */
+export function upTimes(night: NightSky, site: Site, target: Pick<SkyTarget, 'raHours' | 'decDeg'>, policy = DEFAULT_PLANNING_POLICY): UpTimes | null {
+  if (night.samples.length === 0) return null
+  const startMs = night.darkStart.getTime()
+  const endMs = night.darkEnd.getTime()
+  const windows: { start: number; end: number }[] = []
+  let highest: { at: number; altitudeDeg: number } | null = null
+  let next = 0
+  for (let ms = startMs; ms < endMs; ms += MINUTE_MS) {
+    while (next < night.samples.length && night.samples[next].at.getTime() <= ms) next++
+    const sample = night.samples[Math.max(0, next - 1)]
+    const lst = sample.lstHours + (ms - sample.at.getTime()) * SIDEREAL_HOURS_PER_MS
+    if (!clearsHorizon(site, lst, target, policy)) continue
+    const altitude = altitudeDeg(site.latitudeDeg, lst, target.raHours, target.decDeg)
+    if (!highest || altitude > highest.altitudeDeg) highest = { at: ms, altitudeDeg: altitude }
+    const end = Math.min(ms + MINUTE_MS, endMs)
+    const last = windows[windows.length - 1]
+    if (last && ms - last.end <= BRIEF_GAP_MIN * MINUTE_MS) last.end = end
+    else windows.push({ start: ms, end })
+  }
+  if (!highest) return null
+  const total = windows.reduce((sum, w) => sum + w.end - w.start, 0)
+  return {
+    windows: windows.map(w => ({ start: new Date(w.start), end: new Date(w.end) })),
+    highest: { at: new Date(highest.at), altitudeDeg: Math.round(highest.altitudeDeg) },
+    hours: Math.round((total / (3600 * 1000)) * 100) / 100
+  }
 }
 
 export interface MonthSeason {
@@ -217,12 +301,12 @@ export function moonRulesOut(brightMoon: boolean, objectType: string, options: {
   return brightMoon && !(options.hasNarrowbandFilter && suitsNarrowband(objectType))
 }
 
-/** Closest the moon comes to a target while the target is above the altitude limit, in whole degrees; null when the moon is down then. */
+/** Closest the moon comes to a target while the target is above the user's horizon, in whole degrees; null when the moon is down then. */
 export function closestMoonDeg(night: NightSky, site: Site, target: Pick<SkyTarget, 'raHours' | 'decDeg'>, policy = DEFAULT_PLANNING_POLICY): number | null {
   let closest: number | null = null
   for (const s of night.samples) {
     if (s.moonAltitudeDeg <= 0) continue
-    if (altitudeDeg(site.latitudeDeg, s.lstHours, target.raHours, target.decDeg) < policy.minAltitudeDeg) continue
+    if (!clearsHorizon(site, s.lstHours, target, policy)) continue
     const sep = separationDeg(target.raHours, target.decDeg, s.moonRaHours, s.moonDecDeg)
     closest = closest === null ? sep : Math.min(closest, sep)
   }
@@ -233,6 +317,8 @@ export interface TonightChoice {
   targetId: string
   targetName: string
   usableHours: number
+  /** When it can be shot tonight. */
+  times?: UpTimes
   /** Closest the moon comes to the target while it is usable, in degrees; null when the moon is down. */
   moonSeparationDeg: number | null
   /** Integration still needed to reach the goal; null when no goal is set. */
@@ -275,12 +361,13 @@ export function planTonight(
   for (const t of targets) {
     if (!hasWorkLeft(t)) continue
     if (moonRulesOut(brightMoon, t.objectType, options)) continue
-    const hours = usableHours(night, site, t, policy)
-    if (hours < policy.minUsableHours) continue
+    const times = upTimes(night, site, t, policy)
+    if (!times || times.hours < policy.minUsableHours) continue
     choices.push({
       targetId: t.targetId,
       targetName: t.targetName,
-      usableHours: hours,
+      usableHours: times.hours,
+      times,
       moonSeparationDeg: closestMoonDeg(night, site, t, policy),
       shortOfGoalSec: t.shortOfGoalSec,
       channel: t.channel ?? null,

@@ -93,6 +93,8 @@ import {
   makeClearSkies,
   makeDescribeSkyInsight,
   makeDescribeLibraryLayout,
+  makeHorizon,
+  makeListUpTonight,
   makeSaveSite,
   makeChooseLibraryLayout,
   makeWeatherCache,
@@ -353,9 +355,10 @@ export function composeCore(db: Database.Database) {
   const planSyqon = makePlanSyqon({ stacks, tools, workspace: new NodeSirilWorkspace(db), models: makeListSyqonModels({ tools, probe, cache: syqonModels }) })
   const planningSettings = new SqlitePlanningSettings(db)
   const ephemeris = new AstronomyEngineEphemeris()
+  const positions = new SqliteTargetPositions(db)
   const planForward = makePlanForward({
     frames,
-    positions: new SqliteTargetPositions(db),
+    positions,
     settings: planningSettings,
     ephemeris,
     clock: systemClock
@@ -403,6 +406,10 @@ export function composeCore(db: Database.Database) {
       grading.setNightLeftOut(await sourceLightPaths(new NodeSirilWorkspace(db), sourceDir), night, leftOut),
     estimateSirilRun,
     planForward,
+    /** Which targets clear the user's horizon on a night, and when (specs/050-measured-skyline). */
+    listUpTonight: makeListUpTonight({ positions, settings: planningSettings, ephemeris, clock: systemClock }),
+    /** The lowest altitude and skyline every plan keeps to. */
+    horizon: makeHorizon({ settings: planningSettings }),
     /** The next three nights' skies on Home (specs/036-clear-skies). */
     clearSkies,
     /** Tonight's sky at a glance on Home (specs/043-sky-insight), over the same kept forecast. */

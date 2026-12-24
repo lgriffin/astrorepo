@@ -42,14 +42,14 @@ describe('planning presenter', () => {
     expect(view.status === 'ok' && view.tonight?.choices[0].detail).toMatch(/moon down\. Capture OIII: it has 40 m against 6 h of Ha\.$/)
   })
 
-  it('[FWD-006] Given tonight choices, When presented, Then each says its hours above 30° and where the moon is', () => {
+  it('[FWD-006] Given tonight choices, When presented, Then each says its hours above your horizon and where the moon is', () => {
     const view = toForwardPlanView(plan())
     if (view.status !== 'ok' || !view.tonight) throw new Error('expected tonight')
     expect(view.tonight.darkStart).toBe('2026-09-29T19:34:48.000Z')
     expect(view.tonight.moonPercent).toBe(20)
     expect(view.tonight.moonSummary).toBe('moon 20% lit')
     expect(view.tonight.moonNote).toBeNull()
-    expect(view.tonight.choices.map(c => c.detail)).toEqual(['8 h 30 m above 30°, moon down', '6 h above 30°, moon 41° away'])
+    expect(view.tonight.choices.map(c => c.detail)).toEqual(['8 h 30 m above your horizon, moon down', '6 h above your horizon, moon 41° away'])
   })
 
   it('[FWD-005] Given a nearly full moon that never rises in the dark window, When presented, Then its phase shows and it says the moon stays down', () => {

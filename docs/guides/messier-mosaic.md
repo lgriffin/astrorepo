@@ -36,14 +36,14 @@ Press **Refresh** after a scan to draw the tiles again.
 ## When each gap is up
 
 With your site set in **Settings → Your site**, a tile without a finished image says when it can be
-shot. The rules are the Sky planner's: at least an hour above 30° in a dark sky.
+shot. The rules are the Sky planner's: at least an hour above your horizon in a dark sky.
 
 | Tile says | Means |
 |---|---|
 | Up tonight · 3 h 30 m | Up for that long tonight. Its details add how close the moon comes and whether its season closes within 30 days |
 | Up tonight, moon too bright | Up, but the moon is too bright for it: a galaxy or cluster, or a nebula without a dual-band filter |
 | From Jan, best Apr | Not tonight; in season from that month, best in the other |
-| Too low from your site | Never an hour above 30° in the next 12 months |
+| Too low from your site | Never an hour above your horizon in the next 12 months |
 
 The filters dim every tile but the ones you ask for: **All 110**, **Not imaged**, **Not captured**,
 and **Missing and up tonight**.
@@ -99,7 +99,7 @@ flowchart LR
   the order above. `picture` tries each in turn, drawing one at a time however many tiles ask at
   once, and keeps the last 300 drawn, keyed by width, file date and path, so reopening the mosaic
   redraws only what changed. A finished image is drawn as it is; a master is auto-stretched.
-- **Outlook.** For each object with a position, `usableHours` (an hour above 30° in the dark),
+- **Outlook.** For each object with a position, `usableHours` (an hour above your horizon in the dark),
   `closestMoonDeg` and `moonRulesOut` give tonight, `seasonClosing` the next 30 nights and
   `monthlySeason` the next 12 months, from the same `PlanningPolicy` the Sky planner uses.
   `messierOutlook` turns them into what the tile says. Night skies are kept (128 of them) and

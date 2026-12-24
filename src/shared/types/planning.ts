@@ -1,21 +1,32 @@
 /** Sky planning, equipment sums and the timeline. */
 
+import type { UpTimesView } from '../up-times'
+
 // Sky Planning types
 
 export interface AltitudePoint {
   time: string
   altitude: number
   azimuth: number
+  /** How high the target must be at that bearing to clear the user's horizon. */
+  limit: number
 }
 
-export interface BestTargetTonight {
+/** A target that clears the user's horizon on a night, and when (SKL-006). */
+export interface UpTargetView {
   targetId: string
   targetName: string
+  aliases: string[]
+  /** "M42" when it is a Messier object. */
+  messier: string | null
   objectType: string
-  maxAltitude: number
-  transitTime: string | null
-  hoursAbove30: number
+  hours: number
+  times: UpTimesView
 }
+
+export type UpTonightView =
+  | { status: 'no-site' }
+  | { status: 'ok'; night: string; dark: { start: string; end: string } | null; targets: UpTargetView[] }
 
 export interface MoonInfo {
   phase: number
@@ -86,6 +97,8 @@ export interface Recommendation {
   priority: 'high' | 'medium' | 'low'
   title: string
   description: string
+  /** For a capture tonight, when the target is up (SKL-005). */
+  times?: UpTimesView
   targetId: string | null
   targetName: string | null
   actionLabel: string | null

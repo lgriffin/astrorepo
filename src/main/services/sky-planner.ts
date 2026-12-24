@@ -1,6 +1,6 @@
 import * as Astronomy from 'astronomy-engine'
 import { getSqlite } from '../db/connection'
-import type { AltitudePoint, BestTargetTonight, MoonInfo, TwilightTimes, MonthlyVisibility } from '@shared/types'
+import type { AltitudePoint, MoonInfo, TwilightTimes, MonthlyVisibility } from '@shared/types'
 
 function makeObserver(lat: number, lon: number, elevation = 0): Astronomy.Observer {
   return new Astronomy.Observer(lat, lon, elevation)
@@ -12,7 +12,7 @@ export function getTargetAltitudeCurve(
   lat: number,
   lon: number,
   elevation = 0
-): AltitudePoint[] {
+): Omit<AltitudePoint, 'limit'>[] {
   const sqlite = getSqlite()
   const target = sqlite.prepare(
     'SELECT ra_hours, dec_degrees FROM targets WHERE id = ?'
@@ -30,7 +30,7 @@ export function getTargetAltitudeCurve(
 
   if (!sunset || !sunrise) return []
 
-  const points: AltitudePoint[] = []
+  const points: Omit<AltitudePoint, 'limit'>[] = []
   const startMs = sunset.date.getTime()
   let endMs = sunrise.date.getTime()
   if (endMs <= startMs) endMs += 24 * 60 * 60 * 1000
@@ -46,65 +46,6 @@ export function getTargetAltitudeCurve(
   }
 
   return points
-}
-
-export function getBestTargetsTonight(
-  lat: number,
-  lon: number,
-  elevation = 0
-): BestTargetTonight[] {
-  const sqlite = getSqlite()
-  const targets = sqlite.prepare(
-    'SELECT id, canonical_name, object_type, ra_hours, dec_degrees FROM targets WHERE ra_hours IS NOT NULL AND dec_degrees IS NOT NULL'
-  ).all() as Array<{ id: string; canonical_name: string; object_type: string; ra_hours: number; dec_degrees: number }>
-
-  if (targets.length === 0) return []
-
-  const observer = makeObserver(lat, lon, elevation)
-  const now = new Date()
-  const dateStr = now.toISOString().substring(0, 10)
-  const noon = Astronomy.MakeTime(new Date(`${dateStr}T12:00:00Z`))
-  const sunset = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, -1, noon, 1)
-  const sunrise = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, +1, noon, 1)
-
-  if (!sunset || !sunrise) return []
-
-  const startMs = sunset.date.getTime()
-  let endMs = sunrise.date.getTime()
-  if (endMs <= startMs) endMs += 24 * 60 * 60 * 1000
-
-  const results: BestTargetTonight[] = []
-
-  for (const t of targets) {
-    const raDeg = t.ra_hours * 15
-    let maxAlt = -90
-    let transitTime: string | null = null
-    let hoursAbove30 = 0
-
-    for (let ms = startMs; ms <= endMs; ms += 15 * 60 * 1000) {
-      const time = Astronomy.MakeTime(new Date(ms))
-      const hor = Astronomy.Horizon(time, observer, raDeg, t.dec_degrees, 'normal')
-      if (hor.altitude > maxAlt) {
-        maxAlt = hor.altitude
-        transitTime = new Date(ms).toISOString()
-      }
-      if (hor.altitude >= 30) hoursAbove30 += 0.25
-    }
-
-    if (maxAlt > 10) {
-      results.push({
-        targetId: t.id,
-        targetName: t.canonical_name,
-        objectType: t.object_type,
-        maxAltitude: Math.round(maxAlt * 10) / 10,
-        transitTime,
-        hoursAbove30: Math.round(hoursAbove30 * 100) / 100
-      })
-    }
-  }
-
-  results.sort((a, b) => b.maxAltitude - a.maxAltitude)
-  return results.slice(0, 20)
 }
 
 export function getMoonInfo(date: string): MoonInfo {

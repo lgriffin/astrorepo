@@ -1,5 +1,7 @@
 /** The cockpit: discovery, suggestions, tools, jobs and grades (specs 010 to 023). */
 
+import type { UpTimesView } from '../up-times'
+
 // Cockpit discovery (specs/010-discovery-cockpit)
 
 export type ProgressState = 'planned' | 'capturing' | 'enough-data' | 'stacked' | 'processed' | 'final'
@@ -186,6 +188,8 @@ export interface PlanTargetView {
   targetId: string
   targetName: string
   detail: string
+  /** For tonight's choices, when the target is up (SKL-005). */
+  times?: UpTimesView
 }
 
 export interface TonightView {

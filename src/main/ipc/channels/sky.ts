@@ -1,28 +1,46 @@
 import { getSqlite } from '../../db/connection'
 import { clock, composeCore } from '../../composition'
 import { toForwardPlanView } from '../../adapters/planning-presenter'
+import { toUpTonightView } from '../../adapters/horizon-presenter'
 import { toClearSkiesView } from '../../adapters/weather-presenter'
 import { toSkyInsightView } from '../../adapters/sky-insight-presenter'
 import { toMosaicPlanView, toSolveQueuedView, toTargetGeometryView } from '../../adapters/sky-geometry-presenter'
 import { toIntegrationView, toMosaicIntegrationView } from '../../adapters/forecast-presenter'
 import { toFilterLightView, toFitsLearningView, toLearningLibraryView, toLookbackStopView, toObjectNumbersView, toTonightSkyView } from '../../adapters/learning-presenter'
-import { explainHeaders, filtersLight, lookbackStrip, sourceUrl, tonightSky } from '@astro/domain'
+import { explainHeaders, filtersLight, horizonLimitDeg, lookbackStrip, readHorizonFile, sourceUrl, tonightSky } from '@astro/domain'
 import { FORECAST_MINUTES } from '@astro/application'
 import { kickJobs } from '../../jobs-host'
-import { getTargetAltitudeCurve, getBestTargetsTonight, getMoonInfo, getTwilightTimes, getTargetVisibility } from '../../services/sky-planner'
+import { getTargetAltitudeCurve, getMoonInfo, getTwilightTimes, getTargetVisibility } from '../../services/sky-planner'
 import type { Desktop } from '../../transport/desktop'
 import { validated, type Handle } from './validated'
 import { sky, mosaicOptions, CSV } from './shared'
 
 /** The sky planner, forecasts, mosaics and learning. */
 export function registerSkyChannels(handle: Handle, desktop: Desktop): void {
-  handle('sky:altitude-curve', validated('sky:altitude-curve', (args) => {
-    return { points: getTargetAltitudeCurve(args.target_id, args.date, args.lat, args.lon, args.elevation) }
+  handle('sky:altitude-curve', validated('sky:altitude-curve', async (args) => {
+    const points = getTargetAltitudeCurve(args.target_id, args.date, args.lat, args.lon, args.elevation)
+    // What the target must clear at each moment: the skyline at its bearing, or the lowest altitude (SKL-007).
+    const horizon = await sky().horizon.describe()
+    const site = { latitudeDeg: args.lat, longitudeDeg: args.lon, elevationM: args.elevation ?? 0, horizon }
+    return { points: points.map(p => ({ ...p, limit: horizonLimitDeg(site, p.azimuth) })) }
   }))
 
-  handle('sky:best-tonight', validated('sky:best-tonight', (args) => {
-    return { targets: getBestTargetsTonight(args.lat, args.lon, args.elevation) }
-  }))
+  // Every target that clears the user's horizon on a night, and when (specs/050-measured-skyline).
+  handle('sky:up-tonight', validated('sky:up-tonight', async (args) => toUpTonightView(await sky().listUpTonight(args?.night))))
+
+  // The user's horizon at the site: the lowest altitude and the skyline, in every plan.
+  handle('horizon:get', async () => sky().horizon.describe())
+
+  handle('horizon:save', validated('horizon:save', async (args) =>
+    sky().horizon.save({ lowestAltitudeDeg: args.lowest_altitude_deg, skyline: args.skyline.map(p => ({ bearingDeg: p.bearing_deg, altitudeDeg: p.altitude_deg })) })))
+
+  // Reads a file's text only; nothing is saved until the user has looked at it.
+  handle('horizon:read-file', validated('horizon:read-file', async (args) => readHorizonFile(args.text)))
+
+  handle('horizon:export', async () => {
+    const file = await sky().horizon.exportFile()
+    return desktop.saveText(file.fileName, file.text, [{ name: 'Horizon file', extensions: ['hrz'] }])
+  })
 
   handle('sky:moon-info', validated('sky:moon-info', (args) => {
     return getMoonInfo(args.date)

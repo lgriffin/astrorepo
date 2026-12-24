@@ -1,5 +1,5 @@
 import { unprocessedSec, type StackingSuggestion } from './stacking-readiness'
-import type { TonightPlan } from './sky'
+import type { TonightPlan, UpTimes } from './sky'
 import type { ChannelGap } from './stacking-advice'
 import type { FilterSuggestion } from './mono-filters'
 import type { MessierGap } from './messier'
@@ -13,6 +13,8 @@ export type NextAction =
       targetName: string
       night: string
       usableHours: number
+      /** When it can be shot tonight. */
+      times?: UpTimes
       moonSeparationDeg: number | null
       /** Days until the target's season closes, when that is within the planning window. */
       closesInDays: number | null
@@ -77,6 +79,7 @@ export function rankNextActions(
     targetName: c.targetName,
     night,
     usableHours: c.usableHours,
+    ...(c.times ? { times: c.times } : {}),
     moonSeparationDeg: c.moonSeparationDeg,
     closesInDays: daysLeft.get(c.targetId) ?? null,
     shortOfGoalSec: c.shortOfGoalSec,
