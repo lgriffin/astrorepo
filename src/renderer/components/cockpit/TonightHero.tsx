@@ -6,12 +6,14 @@ import type { NightSkyView } from '@shared/types'
 import { settingsLink, targetLink } from '@shared/navigation'
 import { moonPath, NO_SITE_HEADLINE, type TonightSummary } from '@shared/tonight'
 import { tokenColor } from '../../theme'
+import { localTime } from '../../local-time'
+import { upTimesLine } from '@shared/up-times'
 import type { MissingForecast } from '@shared/tonight-card'
 import { Badge, Explain, Skeleton } from '../ui'
 import { WhyTonight, type TonightSite } from './WhyTonight'
 import { BortleScale, FAINT_TONE, Meter, NightStripBar, type Insight } from './TonightSky'
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const time = localTime
 
 const HEADLINE_TONE: Record<NightSkyView['verdict'], string> = {
   clear: 'text-astro-success',
@@ -238,6 +240,7 @@ export function TonightHero({
                 <Link to={targetLink(p.targetId)} className="group flex items-center gap-3 py-2">
                   <span className="flex-1 min-w-0">
                     <span className="block truncate text-sm font-medium text-astro-text group-hover:text-astro-accent">{p.targetName}</span>
+                    {p.times && <span className="block text-xs text-astro-text tabular-nums">{upTimesLine(p.times, localTime)}</span>}
                     <span className="block truncate text-xs text-astro-muted">{p.detail}</span>
                   </span>
                   <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-astro-muted" strokeWidth={1.75} />

@@ -18,6 +18,7 @@ import {
   makeEstimateSirilRun,
   sourceLightPaths,
   makeFrameGrading,
+  makeNightReports,
   makeGallery,
   makeFindDuplicates,
   makeJobScheduler,
@@ -81,6 +82,9 @@ import {
   makePlanMosaic,
   makePreferredSolver,
   makeQueueSolves,
+  makeDescribeJoins,
+  makeQueueJoin,
+  makeRunJoinJob,
   makeRunSolveJob,
   makeSaveMosaicPlan,
   makePlanComet,
@@ -95,6 +99,8 @@ import {
   makeClearSkies,
   makeDescribeSkyInsight,
   makeDescribeLibraryLayout,
+  makeHorizon,
+  makeListUpTonight,
   makeSaveSite,
   makeChooseLibraryLayout,
   makeWeatherCache,
@@ -139,6 +145,7 @@ import { WindowsAppPathsRegistry } from './adapters/windows-app-paths'
 import { SqliteMosaicStore, SqliteSolveStore } from './adapters/sqlite-sky-geometry'
 import { SqliteIntegrationGoalSource, SqliteMosaicAssignmentStore, SqliteMosaicWorkspaceStore } from './adapters/sqlite-mosaic-workspace'
 import { SqliteProjectSources, SqliteProjectStore } from './adapters/sqlite-projects'
+import { NodeJoinArea } from './adapters/node-join-area'
 import { AstapPlateSolver, SirilPlateSolver } from './adapters/node-plate-solvers'
 import { NodeImagePixels } from './adapters/node-image-pixels'
 import { SqliteGalleryCatalogue, SqlitePaletteStore } from './adapters/sqlite-gallery'
@@ -298,9 +305,16 @@ export function composeMessier(db: Database.Database): MessierMosaicService {
   return messier.mosaic
 }
 
+const gradingDeps = (db: Database.Database) => ({ store: new SqliteFrameGradeStore(db), measurer: frameMeasurer, limits: new SqliteGradeLimits(db), clock: systemClock })
+
 /** Frame grading over the index and the FITS files (spec 019). */
 export function composeGrading(db: Database.Database) {
-  return makeFrameGrading({ store: new SqliteFrameGradeStore(db), measurer: frameMeasurer, limits: new SqliteGradeLimits(db), clock: systemClock })
+  return makeFrameGrading(gradingDeps(db))
+}
+
+/** Where a night went, over the same lights and limits (spec 049). */
+export function composeNightReports(db: Database.Database) {
+  return makeNightReports(gradingDeps(db))
 }
 
 /**
@@ -351,9 +365,10 @@ export function composeCore(db: Database.Database) {
   const planSyqon = makePlanSyqon({ stacks, tools, workspace: new NodeSirilWorkspace(db), models: makeListSyqonModels({ tools, probe, cache: syqonModels }) })
   const planningSettings = new SqlitePlanningSettings(db)
   const ephemeris = new AstronomyEngineEphemeris()
+  const positions = new SqliteTargetPositions(db)
   const planForward = makePlanForward({
     frames,
-    positions: new SqliteTargetPositions(db),
+    positions,
     settings: planningSettings,
     ephemeris,
     clock: systemClock
@@ -374,6 +389,7 @@ export function composeCore(db: Database.Database) {
   const planMosaic = makePlanMosaic(sky)
   const comets = new SqliteCometStore(db, systemClock)
   const workspaces = composeWorkspaces(db, { planMosaic, settings: planningSettings, ephemeris, solves, mosaics, selection: grading, hashes })
+  const describeJoins = makeDescribeJoins({ captures: workspaces.captures, solves, tools, jobs: jobStore, workspace: new NodeSirilWorkspace(db), area: new NodeJoinArea(), folder: w => folders.mosaicDir(w) })
   const library = { store: new SqliteLibraryLayoutStore(db), folders: new NodeLibraryFolders(isAstronomicalName) }
   return {
     /** Which folder holds each part of the library, with a suggestion (specs/044-library-layout). */
@@ -402,6 +418,10 @@ export function composeCore(db: Database.Database) {
       grading.setNightLeftOut(await sourceLightPaths(new NodeSirilWorkspace(db), sourceDir), night, leftOut),
     estimateSirilRun,
     planForward,
+    /** Which targets clear the user's horizon on a night, and when (specs/050-measured-skyline). */
+    listUpTonight: makeListUpTonight({ positions, settings: planningSettings, ephemeris, clock: systemClock }),
+    /** The lowest altitude and skyline every plan keeps to. */
+    horizon: makeHorizon({ settings: planningSettings }),
     /** The next three nights' skies on Home (specs/036-clear-skies). */
     clearSkies,
     /** Tonight's sky at a glance on Home (specs/043-sky-insight), over the same kept forecast. */
@@ -473,6 +493,9 @@ export function composeCore(db: Database.Database) {
       clock: systemClock,
       workDir: id => folders.solveWorkDir(id)
     }),
+    /** Joining a mosaic's masters into one picture with Siril (specs/051-mosaic-join). */
+    describeJoins,
+    queueJoin: makeQueueJoin({ describe: describeJoins, tools, store: jobStore, clock: systemClock }),
     describeTargetGeometry: makeDescribeTargetGeometry({ store: solves, mosaics }),
     planMosaic,
     saveMosaicPlan: makeSaveMosaicPlan({ store: solves, mosaics, clock: systemClock }),
@@ -575,6 +598,7 @@ export function composeJobs(db: Database.Database, options: JobsHostOptions): Jo
     readOnlyDirs: () => composeFolders(db).readOnlyDirs(),
     clock: systemClock,
     solve: makeRunSolveJob({ solvers: plateSolvers(), store: new SqliteSolveStore(db), clock: systemClock }),
+    join: makeRunJoinJob({ area: new NodeJoinArea(), clock: systemClock }),
     onChange: options.onChange,
     holds: targetHolds
   })

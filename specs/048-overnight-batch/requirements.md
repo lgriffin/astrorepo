@@ -30,7 +30,7 @@ Leigh: "Yes build it and include success and logs I'll try it then".
 |----|---------|-------------|
 | OVN-001 | Event | When the user plans tonight's run, the system shall list every target ready to stack or restack (one entry per filter for mono lights) with the recommended stock script and the space it needs, and tick those that can be queued, in order, while the disk has room for all of them. |
 | OVN-002 | Unwanted | If a listed target cannot be stacked (no raw folder, frames that cannot be read, no fitting script, missing calibration, not enough space, or a stack already queued or running), then the system shall not let it be ticked and shall say why, without hiding the other targets. |
-| OVN-003 | Unwanted | If the ticked stacks together with those already in Jobs need more space than the work area's disk has free, or the disk does not report it, then the system shall not queue them and shall say how much is short or that it is unknown. |
+| OVN-003 | Unwanted | If the ticked stacks together with the stacks and mosaic joins already in Jobs need more space than the work area's disk has free, or the disk does not report it, then the system shall not queue them and shall say how much is short or that it is unknown. |
 | OVN-004 | Event | When the ticked stacks change, the system shall predict when each would start and finish by the job runner's own rules, and say how many the next run window has time to start. |
 | OVN-010 | State | While astrorepo's own run has stacked a target and no light has been captured since that run started, the system shall leave it unticked and say when it was stacked. |
 

@@ -238,6 +238,21 @@ describe('SqliteSolveStore', () => {
     expect((await new SqliteSolveStore(db).files('m31')).map(f => f.path)).toEqual(['/astro/M31/Light_001.fit'])
   })
 
+  it('[MPJ-002] Given a colour and a mono master, When read, Then each says its frames, whole exposure and colour planes, and a light says none', async () => {
+    const db = setupTestDb()
+    seedTarget(db, { id: 'm31', canonicalName: 'M 31' })
+    const scan = seedFitsScan(db)
+    const colour = seedFitsFile(db, scan, { filePath: '/m/a.fit', targetId: 'm31', isStacked: true, exposureSec: 10, ncombine: 40 })
+    db.prepare('UPDATE fits_files SET total_exposure = 400 WHERE id = ?').run(colour)
+    db.prepare("INSERT INTO fits_headers (id, file_id, keyword, value, comment, ordinal) VALUES ('h', ?, 'NAXIS3', '3', NULL, 1)").run(colour)
+    seedFitsFile(db, scan, { filePath: '/m/b.fit', targetId: 'm31', isStacked: true, exposureSec: 10, ncombine: 5 })
+    seedFitsFile(db, scan, { filePath: '/m/c.fit', targetId: 'm31', exposureSec: 10 })
+    const [a, b, c] = await new SqliteSolveStore(db).files()
+    expect(a).toMatchObject({ frames: 40, totalExposureSec: 400, channels: 3 })
+    expect(b).toMatchObject({ frames: 5, channels: 1 })
+    expect(c).not.toHaveProperty('frames')
+  })
+
   it('[SKY-003] Given lights with FOCALLEN and pixel size, When read, Then their optics come with them; Windows paths keep their folder', async () => {
     const db = setupTestDb()
     seedTarget(db, { id: 'm31', canonicalName: 'M 31' })

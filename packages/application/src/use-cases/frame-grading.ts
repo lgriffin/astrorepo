@@ -1,4 +1,4 @@
-import { gradeFrames, gradesCsv, rejectedPaths, type GradeLimits, type GradeOverride, type GradeReport } from '@astro/domain'
+import { gradeFrames, gradesCsv, rejectedPaths, type GradableLight, type GradeLimits, type GradeOverride, type GradeReport } from '@astro/domain'
 import type { Clock } from '../ports/clock'
 import type { FrameGradeStore, FrameMeasurer, GradeLimitsSource } from '../ports/frame-grading'
 
@@ -21,8 +21,43 @@ export interface MeasureBatchResult {
 /** Frames measured per call, so the app stays responsive and the user can stop between batches. */
 export const MEASURE_BATCH = 8
 
+export interface MeasureOptions {
+  retry?: boolean
+  retryAfter?: string | null
+  batch?: number
+}
+
 export interface TargetGrades extends GradeReport {
   limits: GradeLimits
+}
+
+/**
+ * Measures the next few of these lights that have never been measured. With `retry` it also tries
+ * again those that failed before, in order after `retryAfter` (the `last` of the previous batch),
+ * so a retry reaches every failed light once even when many still fail. Each frame's result is
+ * saved as soon as it is known.
+ */
+export async function measureLights(
+  deps: Pick<FrameGradingDeps, 'store' | 'measurer' | 'clock'>,
+  lights: GradableLight[],
+  options: MeasureOptions = {}
+): Promise<MeasureBatchResult> {
+  const from = options.retryAfter ? lights.findIndex(l => l.fileId === options.retryAfter) + 1 : 0
+  const pending = lights.filter((l, i) => !l.measurement && (!l.measureError || (options.retry && i >= from)))
+  const batch = pending.slice(0, options.batch ?? MEASURE_BATCH)
+  let measured = 0
+  let failed = 0
+  for (const light of batch) {
+    try {
+      const measurement = await deps.measurer.measure(light.path)
+      await deps.store.saveMeasurement(light.fileId, { measurement }, deps.clock.now())
+      measured++
+    } catch (error) {
+      await deps.store.saveMeasurement(light.fileId, { error: error instanceof Error ? error.message : String(error) }, deps.clock.now())
+      failed++
+    }
+  }
+  return { measured, failed, remaining: pending.length - batch.length, last: batch.length > 0 ? batch[batch.length - 1].fileId : null }
 }
 
 /** Measures, grades, overrides and exports a target's lights, and says which to leave out of a stack. */
@@ -43,33 +78,9 @@ export function makeFrameGrading(deps: FrameGradingDeps) {
   }
 
   return {
-    /**
-     * Measures the next few lights that have never been measured. With `retry` it also tries
-     * again those that failed before, in capture order after `retryAfter` (the `last` of the
-     * previous batch), so a retry reaches every failed light once even when many still fail.
-     * Each frame's result is saved as soon as it is known.
-     */
-    async measureBatch(
-      targetId: string,
-      options: { retry?: boolean; retryAfter?: string | null; batch?: number } = {}
-    ): Promise<MeasureBatchResult> {
-      const lights = await deps.store.lightsOf(targetId)
-      const from = options.retryAfter ? lights.findIndex(l => l.fileId === options.retryAfter) + 1 : 0
-      const pending = lights.filter((l, i) => !l.measurement && (!l.measureError || (options.retry && i >= from)))
-      const batch = pending.slice(0, options.batch ?? MEASURE_BATCH)
-      let measured = 0
-      let failed = 0
-      for (const light of batch) {
-        try {
-          const measurement = await deps.measurer.measure(light.path)
-          await deps.store.saveMeasurement(light.fileId, { measurement }, deps.clock.now())
-          measured++
-        } catch (error) {
-          await deps.store.saveMeasurement(light.fileId, { error: error instanceof Error ? error.message : String(error) }, deps.clock.now())
-          failed++
-        }
-      }
-      return { measured, failed, remaining: pending.length - batch.length, last: batch.length > 0 ? batch[batch.length - 1].fileId : null }
+    /** Measures the next few of a target's lights (see measureLights). */
+    async measureBatch(targetId: string, options: MeasureOptions = {}): Promise<MeasureBatchResult> {
+      return measureLights(deps, await deps.store.lightsOf(targetId), options)
     },
 
     grade,

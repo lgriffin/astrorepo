@@ -38,7 +38,7 @@ describe('Stacking suggestion presenter', () => {
       usableHours: 1.5, moonSeparationDeg: 64, closesInDays: 6, shortOfGoalSec: 3 * 3600, channel: null
     })
     expect(r).toMatchObject({ category: 'capture', priority: 'high', dismissible: false, targetId: 'target-m-13' })
-    expect(r.title).toBe('M 13 · shoot tonight, 1 h 30 m above 30°')
+    expect(r.title).toBe('M 13 · shoot tonight, 1 h 30 m above your horizon')
     expect(r.description).toBe('Its season closes in 6 days. 3 h short of your goal. The moon comes within 64°.')
   })
 
@@ -48,7 +48,7 @@ describe('Stacking suggestion presenter', () => {
       usableHours: 4, moonSeparationDeg: null, closesInDays: null, shortOfGoalSec: null,
       channel: { filter: 'OIII', haveSec: 40 * 60, leadFilter: 'Ha', leadSec: 6 * 3600 }
     })
-    expect(r.title).toBe('M 27 · shoot tonight in OIII, 4 h above 30°')
+    expect(r.title).toBe('M 27 · shoot tonight in OIII, 4 h above your horizon')
     expect(r.description).toBe('Capture OIII: it has 40 m against 6 h of Ha. The moon is down while it is up.')
   })
 

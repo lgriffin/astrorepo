@@ -1,4 +1,4 @@
-import type { NightSky, Site, Vec3 } from '@astro/domain'
+import type { HorizonLimits, NightSky, Site, Vec3 } from '@astro/domain'
 
 /**
  * Driven port: sun, moon and sidereal time for a site.
@@ -22,7 +22,7 @@ export interface Ephemeris {
 
 /** Driven port: the planning settings the user has entered. */
 export interface PlanningSettings {
-  /** The observing site, or null when latitude and longitude are not set. */
+  /** The observing site with the user's horizon, when one is saved; null when latitude and longitude are not set. */
   site(): Promise<Site | null>
   /** Whether the user has a dual-band or narrowband filter (the Seestar's LP filter counts). */
   hasNarrowbandFilter(): Promise<boolean>
@@ -33,8 +33,19 @@ export interface SiteWriter {
   saveLocation(latitudeDeg: number, longitudeDeg: number): Promise<void>
 }
 
+/** Driven port: the user's horizon at the site, kept whether or not the site is set (specs/050-measured-skyline). */
+export interface HorizonSettings {
+  /** What was saved; no lowest altitude and an empty skyline when nothing was. */
+  horizon(): Promise<HorizonLimits>
+  /** Replaces the lowest altitude and the skyline together. */
+  saveHorizon(limits: HorizonLimits): Promise<void>
+}
+
 export interface TargetPosition {
   targetId: string
+  targetName: string
+  /** Its other names, such as "M42" for the Orion Nebula. */
+  aliases?: string[]
   raHours: number
   decDeg: number
   objectType: string

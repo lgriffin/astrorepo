@@ -1,4 +1,4 @@
-import type { FrameMeasurement, GradableLight, GradeLimits, GradeOverride } from '@astro/domain'
+import type { FrameMeasurement, GradableLight, GradeLimits, GradeOverride, NightLight } from '@astro/domain'
 
 /**
  * Driven port: the lights a target holds, with what was measured and what the user chose.
@@ -13,6 +13,10 @@ export interface FrameGradeStore {
    * know are left out.
    */
   lightsAlongside(paths: string[]): Promise<GradableLight[]>
+  /** The nights lights were taken on, newest first, at most `limit` (observingNightOf). */
+  nights(limit: number): Promise<{ night: string; lights: number }[]>
+  /** Every light of one night, whatever its target, oldest capture first. */
+  lightsOfNight(night: string): Promise<NightLight[]>
   /** Saves a measurement, or why the frame could not be measured. */
   saveMeasurement(fileId: string, result: { measurement: FrameMeasurement } | { error: string }, at: Date): Promise<void>
   /** Sets or clears the user's keep or reject on one frame. */

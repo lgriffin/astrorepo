@@ -22,11 +22,11 @@ function setup(now = '2026-09-29T15:00:00Z') {
     .add(target('M 101', { subs: subs(12, 300, '2026-05-10T21:00:00Z'), finalCount: 1 }))
     .add(target('M 83', { subs: subs(12, 300, '2026-05-10T21:00:00Z') }))
   const positions = new InMemoryTargetPositions()
-    .add({ targetId: 'target-m-31', raHours: 0.71, decDeg: 41.27, objectType: 'galaxy' })
-    .add({ targetId: 'target-ngc-7000', raHours: 20.98, decDeg: 44.33, objectType: 'emission_nebula' })
-    .add({ targetId: 'target-m-13', raHours: 16.69, decDeg: 36.46, objectType: 'globular_cluster' })
-    .add({ targetId: 'target-m-45', raHours: 3.79, decDeg: 24.12, objectType: 'open_cluster' })
-    .add({ targetId: 'target-m-101', raHours: 14.05, decDeg: 54.35, objectType: 'galaxy' })
+    .add({ targetId: 'target-m-31', targetName: 'target-m-31', raHours: 0.71, decDeg: 41.27, objectType: 'galaxy' })
+    .add({ targetId: 'target-ngc-7000', targetName: 'target-ngc-7000', raHours: 20.98, decDeg: 44.33, objectType: 'emission_nebula' })
+    .add({ targetId: 'target-m-13', targetName: 'target-m-13', raHours: 16.69, decDeg: 36.46, objectType: 'globular_cluster' })
+    .add({ targetId: 'target-m-45', targetName: 'target-m-45', raHours: 3.79, decDeg: 24.12, objectType: 'open_cluster' })
+    .add({ targetId: 'target-m-101', targetName: 'target-m-101', raHours: 14.05, decDeg: 54.35, objectType: 'galaxy' })
   const settings = new InMemoryPlanningSettings(london, true)
   const ephemeris = new FakeEphemeris().setNewMoons(NEW_MOONS)
   const clock = new FixedClock(new Date(now))
@@ -110,7 +110,7 @@ describe('PlanForward', () => {
     const { frames, positions, plan } = setup()
     for (const [name, ra] of [['NGC 891', 2.38], ['NGC 7331', 22.62], ['M 33', 1.56]] as const) {
       frames.add(target(name, { subs: subs(4, 300, '2026-09-20T21:00:00Z') }))
-      positions.add({ targetId: `target-${name.toLowerCase().replace(/ /g, '-')}`, raHours: ra, decDeg: 38, objectType: 'galaxy' })
+      positions.add({ targetId: `target-${name.toLowerCase().replace(/ /g, '-')}`, targetName: name, raHours: ra, decDeg: 38, objectType: 'galaxy' })
     }
     const p = await okPlan(plan)
     expect(p.windows[0].bestTargets).toHaveLength(3)
@@ -166,7 +166,7 @@ describe('PlanForward', () => {
         ]
       })
     )
-    positions.add({ targetId: 'target-ngc-6960', raHours: 20.76, decDeg: 30.7, objectType: 'supernova_remnant' })
+    positions.add({ targetId: 'target-ngc-6960', targetName: 'target-ngc-6960', raHours: 20.76, decDeg: 30.7, objectType: 'supernova_remnant' })
     const p = await okPlan(plan)
     expect(p.tonight?.choices.find(c => c.targetName === 'NGC 6960')?.shortOfGoalSec).toBe(3600)
   })
@@ -216,7 +216,7 @@ describe('PlanForward', () => {
   it('[FWD-001] Given a target that never rises and one that never sets, When seasons are made, Then the first has no best month and the second\'s best is its first month', async () => {
     const { frames, positions, plan } = setup()
     frames.add(target('South', { subs: subs(4, 300, '2026-09-20T21:00:00Z') })).add(target('Pole', { subs: subs(4, 300, '2026-09-20T21:00:00Z') }))
-    positions.add({ targetId: 'target-south', raHours: 12, decDeg: -80, objectType: 'galaxy' }).add({ targetId: 'target-pole', raHours: 2.5, decDeg: 89.2, objectType: 'galaxy' })
+    positions.add({ targetId: 'target-south', targetName: 'target-south', raHours: 12, decDeg: -80, objectType: 'galaxy' }).add({ targetId: 'target-pole', targetName: 'target-pole', raHours: 2.5, decDeg: 89.2, objectType: 'galaxy' })
     const p = await okPlan(plan)
     const south = p.seasons.find(s => s.targetName === 'South')
     expect(south?.bestMonth).toBeNull()
@@ -238,7 +238,7 @@ describe('PlanForward', () => {
     const big = setup()
     for (let i = 0; i < 40; i++) {
       big.frames.add(target(`Extra ${i}`, { subs: subs(4, 300, '2026-09-20T21:00:00Z') }))
-      big.positions.add({ targetId: `target-extra-${i}`, raHours: (i * 0.6) % 24, decDeg: 20 + i, objectType: 'galaxy' })
+      big.positions.add({ targetId: `target-extra-${i}`, targetName: `Extra ${i}`, raHours: (i * 0.6) % 24, decDeg: 20 + i, objectType: 'galaxy' })
     }
     await big.plan()
     expect(big.ephemeris.nightsRequested.length).toBe(requested.length)
@@ -249,8 +249,8 @@ describe('PlanForward', () => {
       .add(target('Edge', { subs: subs(4, 300, '2026-09-20T21:00:00Z') }))
       .add(target('Never', { subs: subs(4, 300, '2026-09-20T21:00:00Z') }))
     const positions = new InMemoryTargetPositions()
-      .add({ targetId: 'target-edge', raHours: 6.5, decDeg: 0, objectType: 'galaxy' })
-      .add({ targetId: 'target-never', raHours: 13.62, decDeg: -29.87, objectType: 'galaxy' })
+      .add({ targetId: 'target-edge', targetName: 'target-edge', raHours: 6.5, decDeg: 0, objectType: 'galaxy' })
+      .add({ targetId: 'target-never', targetName: 'target-never', raHours: 13.62, decDeg: -29.87, objectType: 'galaxy' })
     const plan = makePlanForward({ frames, positions, settings: new InMemoryPlanningSettings(london, true), ephemeris: new FakeEphemeris().setNewMoons(NEW_MOONS), clock: new FixedClock(new Date('2026-09-29T15:00:00Z')) })
     const p = await okPlan(plan)
     expect(p.windows.find(w => w.newMoon === '2026-10-10')!.bestTargets).toEqual([{ targetId: 'target-edge', targetName: 'Edge', usableHours: 1 }])
@@ -260,7 +260,7 @@ describe('PlanForward', () => {
     const { frames, positions, plan } = setup()
     for (const [name, ra] of [['Z late', 16.9], ['B twin', 16.69], ['A twin', 16.69]] as const) {
       frames.add(target(name, { subs: subs(4, 300, '2026-08-20T21:00:00Z') }))
-      positions.add({ targetId: `target-${name.toLowerCase().replace(/ /g, '-')}`, raHours: ra, decDeg: 36.46, objectType: 'globular_cluster' })
+      positions.add({ targetId: `target-${name.toLowerCase().replace(/ /g, '-')}`, targetName: name, raHours: ra, decDeg: 36.46, objectType: 'globular_cluster' })
     }
     const p = await okPlan(plan)
     const days = p.closing.map(c => c.daysLeft)
@@ -285,7 +285,7 @@ describe('PlanForward', () => {
         ]
       })
     )
-    const positions = new InMemoryTargetPositions().add({ targetId: 'target-ngc-891', raHours: 2.38, decDeg: 42.35, objectType: 'galaxy' })
+    const positions = new InMemoryTargetPositions().add({ targetId: 'target-ngc-891', targetName: 'target-ngc-891', raHours: 2.38, decDeg: 42.35, objectType: 'galaxy' })
     const plan = makePlanForward({ frames, positions, settings: new InMemoryPlanningSettings(london, true), ephemeris: new FakeEphemeris().setNewMoons(NEW_MOONS), clock: new FixedClock(new Date('2026-09-29T15:00:00Z')) })
     const p = await okPlan(plan)
     expect(p.tonight?.choices.find(t => t.targetName === 'NGC 891')?.filter).toMatchObject({ filter: 'L', family: 'broadband' })

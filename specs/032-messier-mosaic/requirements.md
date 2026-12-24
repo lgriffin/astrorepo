@@ -20,7 +20,7 @@ adds the mosaic as its own place and leaves Posters as it is.
 - **What is missing.** Each tile says how far the object has come: imaged, stacked but not
   finished, captured but not stacked, or not captured yet. Counts and a progress bar sit above.
 - **When each gap is up.** With the site set, a tile without a finished image says whether the
-  object is up tonight (hours above 30°, how close the moon comes, whether its season closes
+  object is up tonight (hours above the user's horizon, how close the moon comes, whether its season closes
   within 30 days), up but kept out by a bright moon, in season from a later month (and its best
   month), or never high enough from the site. Filters show all, not imaged, not captured, or
   missing and up tonight.
@@ -51,7 +51,7 @@ adds the mosaic as its own place and leaves Posters as it is.
   the object's Messier number count as its pictures, so one object's image never fills another's
   tile.
 - **The outlook reuses the forward plan.** Tonight, the closing-season nights and the 52 weekly
-  nights come from the same ephemeris, altitude limit (30°), minimum usable hours (1) and
+  nights come from the same ephemeris, horizon (30° all round until one is saved, spec 050), minimum usable hours (1) and
   bright-moon rule as the Sky planner, so the mosaic and Home never disagree about tonight.
 
 ## Mosaic

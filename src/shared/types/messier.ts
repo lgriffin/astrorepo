@@ -1,5 +1,7 @@
 /** The Messier mosaic (spec 032). */
 
+import type { UpTimesView } from '../up-times'
+
 // Messier mosaic (specs/032-messier-mosaic)
 
 export type MessierStateView = 'imaged' | 'stacked' | 'captured' | 'gap'
@@ -10,6 +12,8 @@ export interface MessierOutlookView {
   short: string
   /** A sentence or two for the tile's details. */
   long: string
+  /** When it is up tonight (SKL-005). */
+  times?: UpTimesView
 }
 
 export interface MessierMonthView {

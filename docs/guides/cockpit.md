@@ -141,13 +141,14 @@ readers announce it in words):
 1. **Shoot tonight, season closing**: targets up tonight whose season ends within 30 days,
    soonest first. These are marked high priority.
 2. **Shoot tonight**: your other targets with work left that are up for at least an hour above
-   30°, most hours first.
+   your horizon, most hours first.
 3. **Mosaic tiles with no lights**: for a target with a saved mosaic plan, each tile nothing has
-   been captured for yet, with how many of the next 30 nights it is up for an hour above 30°
+   been captured for yet, with how many of the next 30 nights it is up for an hour above your horizon
    (see [Planning a mosaic](#planning-a-mosaic)).
 4. **Stack**: the stacking suggestions below, most waiting data first.
 
-Each capture says how long the target is up above 30°, how close the moon comes, the days left in
+Each capture says when the target is up, how long it is above your horizon
+([how to set it](planning.md#your-horizon)), how close the moon comes, the days left in
 its season when it is closing, and how far it is from its integration goals. Goals count per filter:
 2 hours of Ha past its goal does not make up for OIII you have not started. Under a bright moon only
 emission targets are suggested, and only with a dual-band or narrowband filter (see
@@ -441,8 +442,10 @@ FWHM over star-count bars in capture order (rejected frames in red), and every f
 grade and the reasons for it.
 
 A light is **rejected** when its eccentricity is above the limit, or its FWHM, star count or
-background is far from the median of its own night and filter (so a soft night is not thrown out
-whole). Set the limits in **Settings > Frame grading**; changing them grades every light again
+background is far from the best frames of its own night, filter, camera and exposure (so a soft
+night is not thrown out whole, and a mostly cloudy one does not pass its cloudy frames). The best
+frames are the half with the most stars, then the sharper half of those. With fewer than three to
+go by, the median stands in. Set the limits in **Settings > Frame grading**; changing them grades every light again
 straight away. **Your choice** beside a frame keeps or rejects it whatever the limits say, until
 you set it back to **By the limits**. A light that could not be read shows why and stays in the
 stack.
@@ -614,7 +617,7 @@ splits a target too big for one field into panels:
 The plan lists each tile, row by row from the top left, with its centre as RA hh:mm:ss and Dec
 ±dd:mm:ss. Each tile shows what is captured for it so far and the hours it still needs for the
 target's integration goal (each panel needs the whole goal). With your site set, it then counts
-the next 90 nights on which every panel is above 30° for at least an hour in darkness, and lists
+the next 90 nights on which every panel is above your horizon for at least an hour in darkness, and lists
 them as runs of dates. A target that fits one field gets one tile and is told it needs no mosaic.
 
 **Export CSV** saves the tiles (centre in both forms, rotation and hours needed) for a capture

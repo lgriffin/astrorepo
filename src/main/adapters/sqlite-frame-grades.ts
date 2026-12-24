@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { FrameGradeStore, GradeLimitsSource } from '@astro/application'
-import { parseGradeLimits, type FrameMeasurement, type GradableLight, type GradeLimits, type GradeOverride } from '@astro/domain'
+import { observingNightOf, parseGradeLimits, type FrameMeasurement, type GradableLight, type GradeLimits, type GradeOverride, type NightLight } from '@astro/domain'
 import { IS_LIGHT, parseUtc } from './shared/sql'
 import { settingReader } from './shared/app-settings'
 
@@ -9,6 +9,7 @@ interface LightRow {
   file_path: string
   date_obs: string | null
   filter: string | null
+  instrument: string | null
   exposure_sec: number | null
   file_size_bytes: number
   file_modified_at: string | null
@@ -28,7 +29,7 @@ interface LightRow {
 }
 
 const SELECT = `
-  SELECT f.id, f.file_path, f.target_id, f.date_obs, NULLIF(TRIM(f.filter), '') AS filter, f.exposure_sec, f.quality_flag, f.file_size_bytes, f.file_modified_at,
+  SELECT f.id, f.file_path, f.target_id, f.date_obs, NULLIF(TRIM(f.filter), '') AS filter, NULLIF(TRIM(f.instrument), '') AS instrument, f.exposure_sec, f.quality_flag, f.file_size_bytes, f.file_modified_at,
          g.size_bytes AS g_size, g.modified_at AS g_modified, g.fwhm, g.eccentricity, g.star_count, g.background,
          g.noise, g.snr, g.measure_error, g.measured_at, g.override, g.override_by
   FROM fits_files f
@@ -46,6 +47,7 @@ function toLight(r: LightRow): GradableLight {
     path: r.file_path,
     capturedAt: parseUtc(r.date_obs),
     filter: r.filter,
+    camera: r.instrument,
     exposureSec: r.exposure_sec,
     qualityRejected: r.quality_flag === 'reject',
     measurement,
@@ -84,6 +86,29 @@ export class SqliteFrameGradeStore implements FrameGradeStore {
     const peers: GradableLight[] = []
     for (const target of targets) for (const l of await this.lightsOf(target)) if (!byPath.has(l.path)) peers.push(l)
     return [...asked, ...peers]
+  }
+
+  async nights(limit: number): Promise<{ night: string; lights: number }[]> {
+    // The noon-to-noon UTC night of observingNightOf; a DATE-OBS SQLite cannot read gives no night.
+    return this.db
+      .prepare(
+        `SELECT date(f.date_obs, '-12 hours') AS night, COUNT(*) AS lights FROM fits_files f
+         WHERE f.is_stacked = 0 AND ${IS_LIGHT} AND date(f.date_obs, '-12 hours') IS NOT NULL
+         GROUP BY night ORDER BY night DESC LIMIT ?`
+      )
+      .all(limit) as { night: string; lights: number }[]
+  }
+
+  async lightsOfNight(night: string): Promise<NightLight[]> {
+    const rows = this.db
+      .prepare(
+        `${SELECT.replace('SELECT ', 'SELECT t.canonical_name AS target_name, f.object_name, ')} LEFT JOIN targets t ON t.id = f.target_id
+         WHERE date(f.date_obs, '-12 hours') = ? AND f.is_stacked = 0 AND ${IS_LIGHT} ORDER BY f.date_obs, f.file_path`
+      )
+      .all(night) as (LightRow & { target_id: string | null; target_name: string | null; object_name: string | null })[]
+    return rows
+      .map(r => ({ ...toLight(r), targetId: r.target_id, targetName: r.target_name ?? (r.object_name?.trim() || 'No target name') }))
+      .filter(l => l.capturedAt !== null && observingNightOf(l.capturedAt) === night)
   }
 
   async saveMeasurement(fileId: string, result: { measurement: FrameMeasurement } | { error: string }, at: Date): Promise<void> {

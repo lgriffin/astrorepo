@@ -1,6 +1,7 @@
 import type { ForwardPlan } from '@astro/application'
 import type { TonightPlan } from '@astro/domain'
 import type { ForwardPlanView, TonightView } from '@shared/types'
+import { toUpTimesView } from './horizon-presenter'
 import { captureFilter, formatDuration, plural } from './stacking-suggestion-presenter'
 
 const hours = (h: number) => formatDuration(Math.round(h * 3600))
@@ -37,9 +38,10 @@ function toTonightView(t: TonightPlan): TonightView {
       targetId: c.targetId,
       targetName: c.targetName,
       detail:
-        `${hours(c.usableHours)} above 30°` +
+        `${hours(c.usableHours)} above your horizon` +
         (c.moonSeparationDeg === null ? ', moon down' : `, moon ${c.moonSeparationDeg}° away`) +
-        (captureFilter(c) ? `. ${captureFilter(c)?.line}` : '')
+        (captureFilter(c) ? `. ${captureFilter(c)?.line}` : ''),
+      ...(c.times ? { times: toUpTimesView(c.times) } : {})
     }))
   }
 }

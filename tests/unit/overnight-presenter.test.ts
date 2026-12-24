@@ -40,7 +40,7 @@ describe('overnight presenter', () => {
   })
 
   it('[OVN-003] Given a disk that is short or does not report its space, When shown, Then it says it cannot queue and why', () => {
-    expect(toOvernightForecastView(forecast(['a'], 10 * GB, 5 * GB), NOW)).toMatchObject({ fits: false, space: expect.stringContaining('11.7 GB more than the disk has after the 5.0 GB that stacks already in Jobs need') })
+    expect(toOvernightForecastView(forecast(['a'], 10 * GB, 5 * GB), NOW)).toMatchObject({ fits: false, space: expect.stringContaining('11.7 GB more than the disk has after the 5.0 GB that stacks and joins already in Jobs need') })
     expect(toOvernightForecastView(forecast(['a'], null), NOW)).toMatchObject({ fits: false, space: expect.stringContaining('does not report') })
   })
 

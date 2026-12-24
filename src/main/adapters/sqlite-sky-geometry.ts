@@ -19,6 +19,9 @@ interface FileRow {
   xpixsz: number | null
   focal: number | null
   filter: string | null
+  ncombine: number | null
+  total_exposure: number | null
+  planes: number | null
 }
 
 interface SolveRow {
@@ -51,7 +54,8 @@ export class SqliteSolveStore implements SolveStore {
   async files(targetId?: string): Promise<SkyFile[]> {
     const rows = this.db
       .prepare(
-        `SELECT f.id, f.file_path, f.target_id, f.date_obs, f.exposure_sec, f.file_size_bytes, f.file_modified_at, f.naxis1, f.naxis2, f.xpixsz, f.filter,
+        `SELECT f.id, f.file_path, f.target_id, f.date_obs, f.exposure_sec, f.file_size_bytes, f.file_modified_at, f.naxis1, f.naxis2, f.xpixsz, f.filter, f.ncombine, f.total_exposure,
+                ${HEADER_NUMBER('NAXIS3')} AS planes,
                 CASE WHEN f.is_stacked = 1 THEN 1 ELSE 0 END AS is_master, ${HEADER_NUMBER('FOCALLEN')} AS focal
          FROM fits_files f
          WHERE f.target_id IS NOT NULL ${targetId ? 'AND f.target_id = @targetId' : ''}
@@ -85,7 +89,8 @@ export class SqliteSolveStore implements SolveStore {
         wcs: wcs && wcs.CRVAL1 !== undefined && wcs.CRVAL2 !== undefined ? wcs : null,
         fileId: r.id,
         filter: r.filter,
-        modifiedAt: r.file_modified_at
+        modifiedAt: r.file_modified_at,
+        ...(r.is_master ? { frames: r.ncombine, totalExposureSec: r.total_exposure, channels: r.planes === null ? 1 : r.planes } : {})
       }
     })
   }

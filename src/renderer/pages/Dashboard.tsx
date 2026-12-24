@@ -7,11 +7,14 @@ import { ProgressStrip } from '../components/cockpit/ProgressStrip'
 import { HiddenDataCard } from '../components/cockpit/HiddenDataCard'
 import { ComingNightsCard } from '../components/cockpit/ComingNightsCard'
 import { ClearSkiesCard } from '../components/cockpit/ClearSkiesCard'
+import { LastNightCard } from '../components/night/LastNightCard'
 import { SetupCard } from '../components/cockpit/SetupCard'
 import { TonightHero } from '../components/cockpit/TonightHero'
 import { Button, Skeleton } from '../components/ui'
 import { useToast } from '../contexts/ToastContext'
 import type { Recommendation, CockpitOverview, ForwardPlanView, ClearSkiesView, SkyInsightView } from '@shared/types'
+import { localTime } from '../local-time'
+import { upTimesLine } from '@shared/up-times'
 import { splitRecommendations } from '@shared/recommendations'
 import { OVERNIGHT_PLAN_LINK } from '@shared/overnight'
 import { OvernightReport } from '../components/jobs/OvernightReport'
@@ -141,6 +144,7 @@ export function Dashboard(): React.ReactElement {
           <p className="text-sm text-astro-text font-medium">
             {titleTo ? <Link to={titleTo} className="hover:text-astro-accent hover:underline">{rec.title}</Link> : rec.title}
           </p>
+          {rec.times && <p className="mt-0.5 text-xs text-astro-text tabular-nums">{upTimesLine(rec.times, localTime)}</p>}
           {rec.description && <p className="text-xs text-astro-muted mt-0.5">{rec.description}</p>}
           {rec.queued && <p className="text-xs text-astro-accent mt-0.5">{rec.queued}</p>}
         </div>
@@ -262,6 +266,8 @@ export function Dashboard(): React.ReactElement {
             process.some(r => r.category === 'stacking' && !r.queued) && <LinkButton onClick={() => navigate(OVERNIGHT_PLAN_LINK)}>Plan tonight's run</LinkButton>
           )}
         </div>
+
+        <LastNightCard />
 
         {/* Clear skies only when it adds to Tonight: not with the forecast off or no night forecast (EUX-005). */}
         {!show('clear-skies') || !showClearSkies(skies) ? null : skies === null ? (

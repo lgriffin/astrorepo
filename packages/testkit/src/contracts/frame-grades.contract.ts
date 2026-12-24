@@ -29,6 +29,22 @@ export function frameGradeStoreContract(adapterName: string, setup: (lights: See
       expect(lights[0].capturedAt?.toISOString()).toBe('2026-01-10T21:00:00.000Z')
     })
 
+    it('[NRP-001] Given lights over two nights, When the nights are listed, Then each counts its lights, newest first, up to the limit', async () => {
+      const store = await setup(seed)
+      expect(await store.nights(10)).toEqual([{ night: '2026-01-11', lights: 1 }, { night: '2026-01-10', lights: 2 }])
+      expect(await store.nights(1)).toEqual([{ night: '2026-01-11', lights: 1 }])
+    })
+
+    it('[NRP-001] Given one night, When its lights are listed, Then those past midnight belong to it, oldest first, each with its target', async () => {
+      const store = await setup([...seed, { fileId: 'd', path: '/data/m31/Light_000.fit', targetId: 'm31', capturedAt: '2026-01-11T03:00:00Z', filter: null }])
+      await store.saveMeasurement('a', { measurement: measurement() }, at)
+      const lights = await store.lightsOfNight('2026-01-10')
+      expect(lights.map(l => [l.fileId, l.targetId])).toEqual([['a', 'm42'], ['b', 'm42'], ['d', 'm31']])
+      expect(lights[0].measurement).toEqual(measurement())
+      expect(lights.every(l => l.targetName.length > 0)).toBe(true)
+      expect(await store.lightsOfNight('2025-01-01')).toEqual([])
+    })
+
     it('[GRD-001] Given a measurement is saved, When the lights are listed, Then it comes back as saved', async () => {
       const store = await setup(seed)
       const m = measurement({ fwhm: 2.5, eccentricity: 0.42, starCount: 321, snr: 33.5 })

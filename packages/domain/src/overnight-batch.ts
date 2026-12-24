@@ -24,7 +24,7 @@ const isWaitingOrRunning = (j: Pick<Job, 'state'>) => j.state === 'queued' || j.
 export interface BatchSpace {
   /** What the picked runs write. */
   neededBytes: number
-  /** What the stacks already queued or running write to the same work area. */
+  /** What the stacks and mosaic joins already queued or running write to the same work area. */
   reservedBytes: number
   freeBytes: number | null
   fits: boolean
@@ -32,9 +32,9 @@ export interface BatchSpace {
   shortBytes: number | null
 }
 
-/** Disk the stacks already in Jobs will take in the work area. A running one is counted whole, to be safe. */
-export function reservedStackBytes(jobs: Pick<Job, 'kind' | 'state' | 'neededBytes'>[]): number {
-  return jobs.filter(j => j.kind === 'stack' && isWaitingOrRunning(j)).reduce((sum, j) => sum + j.neededBytes, 0)
+/** Disk the stacks and mosaic joins already in Jobs will take in the work area. A running one is counted whole, to be safe. */
+export function reservedWorkBytes(jobs: Pick<Job, 'kind' | 'state' | 'neededBytes'>[]): number {
+  return jobs.filter(j => (j.kind === 'stack' || j.kind === 'join') && isWaitingOrRunning(j)).reduce((sum, j) => sum + j.neededBytes, 0)
 }
 
 /**

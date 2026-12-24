@@ -721,6 +721,10 @@ export function runMigrations(sqlite: Database.Database): void {
       measured_at TEXT NOT NULL
     );
   `)
+
+  // Migration: the masters a mosaic join puts together and where its picture goes (specs/051-mosaic-join)
+  const hasJoin = sqlite.prepare("SELECT COUNT(*) as cnt FROM pragma_table_info('jobs') WHERE name='join_task'").get() as { cnt: number }
+  if (hasJoin.cnt === 0) sqlite.exec('ALTER TABLE jobs ADD COLUMN join_task TEXT')
 }
 
 function getSchemaVersion(db: Database.Database): number {

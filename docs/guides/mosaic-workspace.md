@@ -125,6 +125,33 @@ had, wanted and still needed.
 Not yet checked against real files: whether Siril writes a master's EXPTIME as one sub or as the
 whole stack (a master's exposure counts only where no lights of its filter are counted).
 
+## Joining the panels
+
+Once each panel is stacked, **Join the panels** on the mosaic's page puts the masters together into one
+picture with Siril. It needs Siril 1.4 or later.
+
+1. Plate solve the masters (**Captures on this revision** has the button), so each is on its panel.
+2. **Join the panels** lists a picture for each filter: the master each panel gives, the panels with
+   none, and the masters left out with why. A panel with several uses the one with the most exposure;
+   leave a master out under Captures to use the next.
+3. **Join N panels** shows what will happen and the disk it needs, then queues it in
+   [Jobs](cockpit.md) for the run window or as soon as possible.
+
+Siril places each master on the sky, takes a flat gradient off it, matches the skies where panels
+overlap and fades the edges in. A panel Siril cannot place is left out and named. If the rest no longer
+overlap, the join fails instead of leaving a gap between two halves.
+
+The picture is saved in the work area, under `mosaics`, still linear and ready to process. A record
+beside it (`.astrorepo.json`) names every master that went in. A new join never replaces an earlier
+picture, and your masters are only read. Cropping the ragged edge is left to you.
+
+A panel with far fewer frames than its neighbours is noisier, and Siril then judges its brightness
+less well, so a faint step can show along that edge. More frames on that panel is the cure.
+
+Checked in Siril 1.4.0 (release candidate 2) on Linux with four made-up, already solved panels: the
+stars lined up to within about 0.15 of a pixel. Not yet checked: real masters, Siril's own plate solving of a
+master, and Windows. If a join fails, its log in Jobs says which step.
+
 ## Coming next
 
 A [mosaic campaign](projects.md) follows a mosaic panel by panel with its own rule for finished:

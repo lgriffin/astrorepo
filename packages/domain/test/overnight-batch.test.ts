@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   awakeForBatch, batchRunKey, batchSpace, DEFAULT_JOB_SETTINGS, forecastBatch, lastPublishedStack, latestBatch, reportOnHome,
-  reservedStackBytes, runOutcome, runsTickedFirst, type Job, type JobSettings
+  reservedWorkBytes, runOutcome, runsTickedFirst, type Job, type JobSettings
 } from '@astro/domain'
 
 const GB = 1024 ** 3
@@ -22,9 +22,9 @@ const published = (paths: string[]) => ({ step: 9, of: 9, key: 'k', label: null,
 const run = (key: string, gb: number) => ({ key, neededBytes: gb * GB })
 
 describe('space for a batch', () => {
-  it('[OVN-003] Given stacks already in Jobs, When more are picked, Then the space of all of them counts and what is missing is said', () => {
-    const jobs = [job({ neededBytes: 5 * GB }), job({ state: 'running', neededBytes: 7 * GB }), job({ state: 'succeeded' }), job({ kind: 'post-process' })]
-    expect(reservedStackBytes(jobs)).toBe(12 * GB)
+  it('[OVN-003] Given stacks and a mosaic join already in Jobs, When more are picked, Then the space of all of them counts and what is missing is said', () => {
+    const jobs = [job({ neededBytes: 5 * GB }), job({ state: 'running', neededBytes: 4 * GB }), job({ kind: 'join', neededBytes: 3 * GB }), job({ state: 'succeeded' }), job({ kind: 'join', state: 'succeeded' }), job({ kind: 'post-process' })]
+    expect(reservedWorkBytes(jobs)).toBe(12 * GB)
     expect(batchSpace([run('a', 4), run('b', 4)], 12 * GB, 20 * GB)).toEqual({ neededBytes: 8 * GB, reservedBytes: 12 * GB, freeBytes: 20 * GB, fits: true, shortBytes: 0 })
     expect(batchSpace([run('a', 4), run('b', 5)], 12 * GB, 20 * GB)).toMatchObject({ fits: false, shortBytes: GB })
     expect(batchSpace([], 0, null)).toMatchObject({ fits: false, shortBytes: null })

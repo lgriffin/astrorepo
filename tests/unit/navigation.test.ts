@@ -55,7 +55,7 @@ describe('navigation', () => {
       targets: ['Targets', 'Collections', 'Messier mosaic'],
       plan: ['Sky planner', 'Projects', 'Mosaics'],
       process: ['Jobs', 'Stacks', 'Calibration'],
-      data: ['Library', 'FITS files', 'Nights', 'Vespera', 'Storage'],
+      data: ['Library', 'FITS files', 'Nights', 'Night report', 'Vespera', 'Storage'],
       gallery: ['Pictures', 'Posters'],
       insights: ['Insights', 'Learn'],
       settings: ['Settings']

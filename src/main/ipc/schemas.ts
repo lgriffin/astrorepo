@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { COMPANION_SCREENS, LIBRARY_ROLES, PALETTE_IDS, REFERENCE_SITES, isCalendarDate, type LibraryRole } from '@astro/domain'
+import { COMPANION_SCREENS, LIBRARY_ROLES, MAX_SKYLINE_POINTS, PALETTE_IDS, REFERENCE_SITES, isCalendarDate, type LibraryRole } from '@astro/domain'
 import { GALLERY_VIEW_WIDTH } from '@shared/gallery'
 import { HEADER_LINES_MAX, HEADER_VALUE_MAX } from '@shared/learning'
 
@@ -24,6 +24,7 @@ const id = z.string().min(1)
 /** The stock Siril scripts a stack can be queued with. */
 const stockScript = z.enum(['OSC_Preprocessing', 'OSC_Preprocessing_WithoutFlat', 'OSC_Preprocessing_WithoutDBF', 'OSC_Preprocessing_BayerDrizzle', 'OSC_Extract_Ha', 'OSC_Extract_HaOIII', 'Mono_Preprocessing'])
 
+const calendarDate = z.string().refine(isCalendarDate, 'Expected a calendar date, YYYY-MM-DD')
 /** A SyQon model id as `--list-models` prints it; never a flag or a path. */
 const syqonModel = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
 
@@ -307,6 +308,8 @@ export const schemas = {
   'grades:override': z.object({ file_id: id, override: z.enum(['keep', 'reject']).nullable() }),
   'grades:export': z.object({ target_id: id }),
   'grades:leave-out-night': z.object({ raw_path: z.string().min(1).max(4096), night: z.string().min(1).max(40), left_out: z.boolean() }),
+  'night-report:get': z.object({ night: calendarDate.optional() }),
+  'night-report:measure': z.object({ night: calendarDate, retry: z.boolean().optional(), retry_after: id.nullable().optional() }),
   'inspect:file': z.object({ file_id: id }),
   'gallery:images': z.object({ target_id: id }),
   'gallery:preview': z.object({ target_id: id, path: z.string().min(1).max(4096) }),
@@ -394,7 +397,12 @@ export const schemas = {
   'equipment:calculate-image-scale': z.object({ telescope_id: id, camera_id: id }),
 
   'sky:altitude-curve': z.object({ target_id: id, date: z.string(), lat: z.number(), lon: z.number(), elevation: z.number().optional() }),
-  'sky:best-tonight': z.object({ lat: z.number(), lon: z.number(), elevation: z.number().optional() }),
+  'sky:up-tonight': z.object({ night: calendarDate.optional() }).optional(),
+  'horizon:save': z.object({
+    lowest_altitude_deg: z.number().finite(),
+    skyline: z.array(z.object({ bearing_deg: z.number().finite(), altitude_deg: z.number().finite() })).max(MAX_SKYLINE_POINTS)
+  }),
+  'horizon:read-file': z.object({ text: z.string().max(200_000) }),
   'sky:moon-info': z.object({ date: z.string() }),
   'sky:twilight': z.object({ date: z.string(), lat: z.number(), lon: z.number(), elevation: z.number().optional() }),
   'sky:target-visibility': z.object({ target_id: id, lat: z.number(), lon: z.number(), elevation: z.number().optional() }),
@@ -446,6 +454,8 @@ export const schemas = {
     z.object({ action: z.literal('clear'), workspace_id: id, capture_id: z.string().min(1).max(1000) })
   ]),
   'workspace:preview-changes': z.object({ workspace_id: id, grid: workspaceGrid }),
+  'workspace:joins': z.object({ workspace_id: id }),
+  'workspace:queue-join': z.object({ workspace_id: id, key: z.string().min(1).max(300), timing: z.enum(['window', 'now']) }),
   'workspace:coverage': z.object({ workspace_id: id, revision: z.number().int().min(1).optional() }),
   'workspace:export-next': z.object({ workspace_id: id, format: z.enum(['csv', 'json']), revision: z.number().int().min(1).optional() }),
 
@@ -489,7 +499,7 @@ export const schemas = {
   'learning:object': z.object({ target_id: id }),
   'learning:tonight': z.object({
     latitude_deg: z.number().min(-90).max(90),
-    night: z.string().refine(isCalendarDate, 'Expected a calendar date, YYYY-MM-DD'),
+    night: calendarDate,
     planned: z.enum(['full', 'nautical', 'short']).optional()
   }),
   'learning:filters': z.object({ filters: z.array(z.string().max(80)).max(40), scopes: z.array(z.string().max(200)).max(20).optional() }),

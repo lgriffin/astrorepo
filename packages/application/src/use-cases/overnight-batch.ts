@@ -5,7 +5,7 @@ import {
   forecastBatch,
   jobHistory,
   lastPublishedStack,
-  reservedStackBytes,
+  reservedWorkBytes,
   runsTickedFirst,
   type BatchRun,
   type BatchSpace,
@@ -110,7 +110,7 @@ export function makeOvernightBatch(deps: OvernightBatchDeps): OvernightBatch {
   const forecast = async (runs: BatchRun[]): Promise<BatchForecast> => {
     const [jobs, settings, free] = await Promise.all([deps.store.list(), deps.settings.read(), freeBytes()])
     return {
-      space: batchSpace(runs, reservedStackBytes(jobs), free),
+      space: batchSpace(runs, reservedWorkBytes(jobs), free),
       runs: forecastBatch({ now: deps.clock.now(), settings, jobs, runs, history: jobHistory(jobs) })
     }
   }
@@ -166,7 +166,7 @@ export function makeOvernightBatch(deps: OvernightBatchDeps): OvernightBatch {
       }
       const ticked = runsTickedFirst(
         candidates.map(c => ({ key: c.key, neededBytes: c.neededBytes, canQueue: c.blocked === null, alreadyStacked: c.stackedAt !== null })),
-        reservedStackBytes(jobs),
+        reservedWorkBytes(jobs),
         await freeBytes()
       )
       return { candidates, ticked, forecast: await forecast(candidates.filter(c => ticked.includes(c.key))) }
@@ -185,7 +185,7 @@ export function makeOvernightBatch(deps: OvernightBatchDeps): OvernightBatch {
           const key = batchRunKey(request.targetId, request.filter)
           const taken = jobs.some(j => activeStackJobs([j]).size > 0 && [key, request.targetId].includes(batchRunKey(j.targetId, j.prepare?.filter)))
           if (taken) throw new JobRefusedError('Already queued or running in Jobs.')
-          queued.push(await deps.queueStack({ ...request, ...places, timing, batch: { id: batch, reservedBytes: reservedStackBytes(jobs) } }))
+          queued.push(await deps.queueStack({ ...request, ...places, timing, batch: { id: batch, reservedBytes: reservedWorkBytes(jobs) } }))
         } catch (error) {
           refused.push({ request, reason: error instanceof Error ? error.message : String(error) })
         }

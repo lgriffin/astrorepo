@@ -105,11 +105,11 @@ describe('Sky geometry presenter', () => {
     expect(view.tiles[0].dec).toMatch(/^\+42:\d\d:\d\d$/)
     expect(view.tiles[1]).toMatchObject({ captured: 'Nothing yet', needed: 'Done' })
     expect(view.goalNote).toBe('Each panel needs 6 h for your goal, 90 h in all.')
-    expect(view.nights).toEqual({ clear: 4, of: 5, ranges: ['9 Oct to 10 Oct', '12 Oct to 13 Oct'], summary: 'Every panel is above 30° for at least an hour in darkness on 4 nights of the next 5.' })
+    expect(view.nights).toEqual({ clear: 4, of: 5, ranges: ['9 Oct to 10 Oct', '12 Oct to 13 Oct'], summary: 'Every panel is above your horizon for at least an hour in darkness on 4 nights of the next 5.' })
     expect(view.fieldFrom).toBe('the scope and camera picked')
     expect(nightRanges([{ night: '2026-11-02', hours: 2, clear: true }])).toEqual(['2 Nov'])
     const none = toMosaicPlanView({ ...result, target: { ...result.target, goalSec: null }, nights: nights.map(n => ({ ...n, clear: false })), tiles: [] })
-    expect(none.nights?.summary).toBe('No night in the next 5 keeps every panel above 30° for an hour in darkness.')
+    expect(none.nights?.summary).toBe('No night in the next 5 keeps every panel above your horizon for an hour in darkness.')
     expect(none.goalNote).toMatch(/^Set an integration goal/)
     expect(none.tiles[0].needed).toBeNull()
     expect(toMosaicPlanView({ ...result, nights: null }).nights).toBeNull()
@@ -136,13 +136,13 @@ describe('Sky geometry presenter', () => {
       id: 'mosaic-tile:m31:2',
       category: 'capture',
       title: 'M 31 · tile 2 of 6 has no lights',
-      description: 'It is up for at least an hour above 30° on 3 nights of the next 30, first on 10 Oct and last on 24 Oct. Each panel needs 6 h for your goal.',
+      description: 'It is up for at least an hour above your horizon on 3 nights of the next 30, first on 10 Oct and last on 24 Oct. Each panel needs 6 h for your goal.',
       actionLabel: 'Open the mosaic plan',
       actionTo: '/sky-planner?mosaic=m31#mosaic'
     })
     if (b.kind !== 'mosaic-tile' || c.kind !== 'mosaic-tile' || d.kind !== 'mosaic-tile') throw new Error('expected tiles')
-    expect(toMosaicTileRecommendation(b).description).toBe('It is up for at least an hour above 30° on 1 night of the next 30, first on 12 Oct.')
-    expect(toMosaicTileRecommendation(c).description).toBe('It does not clear 30° for an hour on any of the next 30 nights.')
+    expect(toMosaicTileRecommendation(b).description).toBe('It is up for at least an hour above your horizon on 1 night of the next 30, first on 12 Oct.')
+    expect(toMosaicTileRecommendation(c).description).toBe('It does not clear your horizon for an hour on any of the next 30 nights.')
     expect(toMosaicTileRecommendation(d).description).toBe('Set your site in Settings to see the nights it is visible.')
   })
 

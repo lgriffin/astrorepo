@@ -2,6 +2,7 @@ import { activeStackJobs, type ChannelGap, type FilterSuggestion, type Job, type
 import { messierLink, mosaicPlannerLink } from '@shared/navigation'
 import type { Recommendation } from '@shared/types'
 import { targetLink } from '@shared/navigation'
+import { toUpTimesView } from './horizon-presenter'
 
 export function formatDuration(sec: number): string {
   const totalMin = Math.round(sec / 60)
@@ -82,8 +83,9 @@ export function toNextActionRecommendation(a: NextAction): Recommendation {
     id: a.id,
     category: 'capture',
     priority: a.closesInDays !== null ? 'high' : 'medium',
-    title: `${a.targetName} · shoot tonight${filter ? ` in ${filter.name}` : ''}, ${hours} above 30°`,
+    title: `${a.targetName} · shoot tonight${filter ? ` in ${filter.name}` : ''}, ${hours} above your horizon`,
     description: parts.join(' '),
+    ...(a.times ? { times: toUpTimesView(a.times) } : {}),
     targetId: a.targetId,
     targetName: a.targetName,
     actionLabel: 'Open target',
@@ -121,8 +123,8 @@ export function toMosaicTileRecommendation(a: Extract<NextAction, { kind: 'mosai
     a.lookedAt === 0
       ? 'Set your site in Settings to see the nights it is visible.'
       : a.nights.length === 0
-        ? `It does not clear 30° for an hour on any of the next ${a.lookedAt} nights.`
-        : `It is up for at least an hour above 30° on ${plural(a.nights.length, 'night')} of the next ${a.lookedAt}, first on ${shortDate(a.nights[0])}${a.nights.length > 1 ? ` and last on ${shortDate(a.nights[a.nights.length - 1])}` : ''}.`
+        ? `It does not clear your horizon for an hour on any of the next ${a.lookedAt} nights.`
+        : `It is up for at least an hour above your horizon on ${plural(a.nights.length, 'night')} of the next ${a.lookedAt}, first on ${shortDate(a.nights[0])}${a.nights.length > 1 ? ` and last on ${shortDate(a.nights[a.nights.length - 1])}` : ''}.`
   const goal = a.goalSec ? ` Each panel needs ${formatDuration(a.goalSec)} for your goal.` : ''
   return {
     id: a.id,
@@ -138,7 +140,7 @@ export function toMosaicTileRecommendation(a: Extract<NextAction, { kind: 'mosai
   }
 }
 
-/** "M 51 Whirlpool Galaxy · a Messier gap, up 5 h 10 m above 30° tonight" (MES-008). */
+/** "M 51 Whirlpool Galaxy · a Messier gap, up 5 h 10 m above your horizon tonight" (MES-008). */
 export function toMessierGapRecommendation(a: Extract<NextAction, { kind: 'messier-gap' }>): Recommendation {
   const parts = ['Nothing captured yet for your Messier mosaic.']
   if (a.closesInDays !== null) parts.push(`Its season closes in ${plural(a.closesInDays, 'day')}.`)
@@ -147,8 +149,9 @@ export function toMessierGapRecommendation(a: Extract<NextAction, { kind: 'messi
     id: a.id,
     category: 'capture',
     priority: a.closesInDays !== null ? 'high' : 'medium',
-    title: `${a.targetName} · a Messier gap, up ${formatDuration(Math.round(a.usableHours * 3600))} above 30° tonight`,
+    title: `${a.targetName} · a Messier gap, up ${formatDuration(Math.round(a.usableHours * 3600))} above your horizon tonight`,
     description: parts.join(' '),
+    ...(a.times ? { times: toUpTimesView(a.times) } : {}),
     targetId: a.targetId,
     targetName: a.targetName,
     actionLabel: 'Open the Messier mosaic',

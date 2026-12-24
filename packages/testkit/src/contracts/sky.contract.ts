@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import type { Ephemeris, PlanningSettings, SiteWriter, SkyQualitySettings, TargetPosition, TargetPositions } from '@astro/application'
+import type { Ephemeris, HorizonSettings, PlanningSettings, SiteWriter, SkyQualitySettings, TargetPosition, TargetPositions } from '@astro/application'
 import type { Site } from '@astro/domain'
 
 export const london: Site = { latitudeDeg: 51.5, longitudeDeg: -0.13, elevationM: 20 }
@@ -104,13 +104,33 @@ export function siteWriterContract(adapterName: string, make: () => SiteWriter &
   })
 }
 
+/** Every HorizonSettings adapter must pass this suite. `make` returns settings at `london` with no horizon saved. */
+export function horizonSettingsContract(adapterName: string, make: () => HorizonSettings & PlanningSettings): void {
+  describe(`HorizonSettings contract: ${adapterName}`, () => {
+    it('[SKL-001] Given nothing saved, When the horizon is read, Then there is no lowest altitude and no skyline, and the site carries none', async () => {
+      const settings = make()
+      expect(await settings.horizon()).toEqual({ lowestAltitudeDeg: null, skyline: [] })
+      expect(await settings.site()).toEqual(london)
+    })
+
+    it('[SKL-001] Given a horizon saved twice, When it is read, Then the second replaced the first and the site carries it', async () => {
+      const settings = make()
+      await settings.saveHorizon({ lowestAltitudeDeg: 20, skyline: [{ bearingDeg: 90, altitudeDeg: 40 }] })
+      const second = { lowestAltitudeDeg: null, skyline: [{ bearingDeg: 10.5, altitudeDeg: 12.3 }, { bearingDeg: 200, altitudeDeg: 0 }] }
+      await settings.saveHorizon(second)
+      expect(await settings.horizon()).toEqual(second)
+      expect(await settings.site()).toEqual({ ...london, horizon: second })
+    })
+  })
+}
+
 /** Every TargetPositions adapter must pass this suite. `make` returns positions holding the seed. */
 export function targetPositionsContract(adapterName: string, make: (seed: TargetPosition[]) => TargetPositions): void {
   describe(`TargetPositions contract: ${adapterName}`, () => {
-    it('[FWD-001] Given targets with positions, When positions are listed, Then each comes back with its type', async () => {
+    it('[FWD-001] Given targets with positions, When positions are listed, Then each comes back with its names and type', async () => {
       const seed: TargetPosition[] = [
-        { targetId: 'target-m-31', raHours: 0.71, decDeg: 41.27, objectType: 'galaxy' },
-        { targetId: 'target-ngc-7000', raHours: 20.98, decDeg: 44.33, objectType: 'emission_nebula' }
+        { targetId: 'target-m-31', targetName: 'Andromeda Galaxy', aliases: ['M31', 'NGC 224'], raHours: 0.71, decDeg: 41.27, objectType: 'galaxy' },
+        { targetId: 'target-ngc-7000', targetName: 'NGC 7000', aliases: [], raHours: 20.98, decDeg: 44.33, objectType: 'emission_nebula' }
       ]
       const listed = await make(seed).listPositions()
       expect([...listed].sort((a, b) => a.targetId.localeCompare(b.targetId))).toEqual(seed)

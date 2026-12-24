@@ -17,6 +17,23 @@ Each entry links its spec, where the EARS requirements live, and its pull reques
   queues the ticked stacks in one go. **Last overnight run**, on Jobs and on Home, says which
   stacks succeeded, which failed and why, with each one's log and a Copy log button. The PC is kept
   from going to sleep by itself while a batch waits for the coming run window.
+- **Join a mosaic's panels** (spec 051): a mosaic's page lists the picture each filter's masters can
+  make and queues Siril to join them, with their skies matched where they overlap. The picture is saved
+  in the work area with a record of what went in. Needs Siril 1.4; tried in Siril on made-up panels, not yet on real ones.
+- **Your horizon** (spec 050): Settings, Your site takes a lowest altitude and a skyline of your roofs
+  and trees, drawn, typed or read from a `.hrz` horizon file, and exports one. Every plan keeps to it
+  in place of 30° all round.
+- **When each target is up** (spec 050): Home, Shoot tonight, the Messier mosaic and the Sky planner
+  say from when to when a target clears your horizon tonight and when it is highest. The Sky planner's
+  list covers every target that is up on the night picked, found by name, and its times are now in
+  local time instead of UTC.
+- **Night report** (spec 049): Data, Night report splits a night's captured time into usable, cloud
+  or haze, bright sky, trailed and soft, target by target, and lists the stretches with no frames and
+  the likely reason. Home shows the latest night for three days after it. The idea comes from
+  [telescopeyoke](https://github.com/Ryan-Clinton/telescopeyoke).
+- **Grading against the best frames** (spec 019, GRD-004): lights are judged against the best frames
+  of their night, filter, camera and exposure instead of the median, so a mostly cloudy night no
+  longer passes its cloudy frames. Some lights kept before may now be rejected; the limits are the same.
 - **Faster library scans** (spec 018, NFR-023, NFR-024, ING-016): headers are read on eight
   background threads with no batches of 20 waiting for their slowest file, and each list of files
   is written as it arrives; the Library page shows files checked for changes and about how long

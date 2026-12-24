@@ -1,6 +1,6 @@
 import path from 'path'
 import type Database from 'better-sqlite3'
-import { LIBRARY_ROLES, parseVesperaSettings, solveFolderName, workFolderName, type LibraryRole, type VesperaSettings } from '@astro/domain'
+import { LIBRARY_ROLES, mosaicFolderName, parseVesperaSettings, solveFolderName, workFolderName, type LibraryRole, type VesperaSettings } from '@astro/domain'
 import { settingReader, type SettingReader } from './shared/app-settings'
 import { chosenLibraryFolders, libraryLayoutNow } from './shared/library-folders'
 
@@ -35,6 +35,11 @@ export class AppFolders {
   /** Where a target's plate solves run (NFR-018). */
   solveWorkDir(targetId: string): string {
     return path.join(this.workArea(), 'solve', solveFolderName(targetId))
+  }
+
+  /** Where a mosaic's joined pictures go (specs/051-mosaic-join). */
+  mosaicDir(mosaic: { id: string; name: string }): string {
+    return path.join(this.workArea(), 'mosaics', mosaicFolderName(mosaic.name, mosaic.id))
   }
 
   /** Where archives go: the archive folder setting, else the work area's archive folder (ARC-012). */

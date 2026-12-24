@@ -30,15 +30,15 @@ describe('Messier mosaic presenter', () => {
     expect(toOutlookView({ kind: 'tonight', hours: 2.5, moonSeparationDeg: 40, closesInDays: 9 })).toEqual({
       kind: 'tonight',
       short: 'Up tonight · 2 h 30 m',
-      long: 'Up for 2 h 30 m above 30° tonight. The moon comes within 40°. Its season closes in 9 days.'
+      long: 'Up for 2 h 30 m above your horizon tonight. The moon comes within 40°. Its season closes in 9 days.'
     })
-    expect(toOutlookView({ kind: 'tonight', hours: 1, moonSeparationDeg: null, closesInDays: 1 }).long).toBe('Up for 1 h above 30° tonight. The moon is down while it is up. Its season closes in 1 day.')
-    expect(toOutlookView({ kind: 'tonight', hours: 1, moonSeparationDeg: null, closesInDays: null }).long).toBe('Up for 1 h above 30° tonight. The moon is down while it is up.')
+    expect(toOutlookView({ kind: 'tonight', hours: 1, moonSeparationDeg: null, closesInDays: 1 }).long).toBe('Up for 1 h above your horizon tonight. The moon is down while it is up. Its season closes in 1 day.')
+    expect(toOutlookView({ kind: 'tonight', hours: 1, moonSeparationDeg: null, closesInDays: null }).long).toBe('Up for 1 h above your horizon tonight. The moon is down while it is up.')
     expect(toOutlookView({ kind: 'moon', hours: 4 })).toMatchObject({ kind: 'moon', short: 'Up tonight, moon too bright' })
-    expect(toOutlookView({ kind: 'moon', hours: 4 }).long).toMatch(/^Up for 4 h above 30° tonight, but the moon is too bright/)
+    expect(toOutlookView({ kind: 'moon', hours: 4 }).long).toMatch(/^Up for 4 h above your horizon tonight, but the moon is too bright/)
     expect(toOutlookView({ kind: 'later', fromMonth: '2027-01', bestMonth: '2027-04' })).toEqual({ kind: 'later', short: 'From Jan, best Apr', long: 'In season from January, best in April.' })
     expect(toOutlookView({ kind: 'later', fromMonth: '2027-04', bestMonth: '2027-04' })).toEqual({ kind: 'later', short: 'Best in Apr', long: 'In season in April.' })
-    expect(toOutlookView({ kind: 'never' })).toEqual({ kind: 'never', short: 'Too low from your site', long: 'It never clears 30° for an hour of darkness from your site in the next 12 months.' })
+    expect(toOutlookView({ kind: 'never' })).toEqual({ kind: 'never', short: 'Too low from your site', long: 'It never clears your horizon for an hour of darkness from your site in the next 12 months.' })
   })
 
   it('[MES-007] Given a tile, When presented, Then its type, state, integration, outlook and months read as words', () => {
@@ -108,7 +108,7 @@ describe('Messier gaps in Next actions', () => {
       id: 'messier-gap:t51:2026-10-14',
       category: 'capture',
       priority: 'medium',
-      title: 'M51 Whirlpool Galaxy · a Messier gap, up 5 h 15 m above 30° tonight',
+      title: 'M51 Whirlpool Galaxy · a Messier gap, up 5 h 15 m above your horizon tonight',
       description: 'Nothing captured yet for your Messier mosaic. The moon is down while it is up.',
       targetId: 't51',
       targetName: 'M51 Whirlpool Galaxy',

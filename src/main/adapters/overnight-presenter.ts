@@ -26,7 +26,7 @@ function toCandidateView(c: BatchCandidate, now: Date): OvernightCandidateView {
 /** `windowJobs` false is the headless server, which never starts a job from the run window (PI-013). */
 export function toOvernightForecastView(f: BatchForecast, now: Date, windowJobs = true): OvernightForecastView {
   const { space, runs } = f
-  const taken = space.reservedBytes > 0 ? ` after the ${formatBytes(space.reservedBytes)} that stacks already in Jobs need` : ''
+  const taken = space.reservedBytes > 0 ? ` after the ${formatBytes(space.reservedBytes)} that stacks and joins already in Jobs need` : ''
   const spaceText =
     space.freeBytes === null
       ? "The work area's disk does not report its free space, so nothing can be queued."
