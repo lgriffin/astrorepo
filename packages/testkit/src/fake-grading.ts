@@ -1,17 +1,30 @@
 import type { FrameGradeStore, FrameMeasurer, GradeLimitsSource } from '@astro/application'
-import { DEFAULT_GRADE_LIMITS, type FrameMeasurement, type GradableLight, type GradeLimits, type GradeOverride } from '@astro/domain'
+import { DEFAULT_GRADE_LIMITS, observingNightOf, type NightLight, type FrameMeasurement, type GradableLight, type GradeLimits, type GradeOverride } from '@astro/domain'
 
 /** Lights and their grades over plain maps. Each light belongs to one target. */
 export class InMemoryFrameGradeStore implements FrameGradeStore {
-  readonly lights = new Map<string, GradableLight & { targetId: string }>()
+  readonly lights = new Map<string, GradableLight & { targetId: string; targetName?: string }>()
   readonly saved: { fileId: string; at: Date }[] = []
 
-  add(targetId: string, light: Partial<GradableLight> & { fileId: string; path: string }): this {
+  add(targetId: string, light: Partial<GradableLight> & { fileId: string; path: string; targetName?: string }): this {
     this.lights.set(light.fileId, { capturedAt: null, filter: null, measurement: null, measureError: null, override: null, ...light, targetId })
     return this
   }
 
-  private copy = ({ targetId: _t, ...l }: GradableLight & { targetId: string }): GradableLight => structuredClone(l)
+  async nights(limit: number): Promise<{ night: string; lights: number }[]> {
+    const counts = new Map<string, number>()
+    for (const l of this.lights.values()) if (l.capturedAt) counts.set(observingNightOf(l.capturedAt), (counts.get(observingNightOf(l.capturedAt)) ?? 0) + 1)
+    return [...counts].map(([night, lights]) => ({ night, lights })).sort((a, b) => b.night.localeCompare(a.night)).slice(0, limit)
+  }
+
+  async lightsOfNight(night: string): Promise<NightLight[]> {
+    return [...this.lights.values()]
+      .filter(l => l.capturedAt && observingNightOf(l.capturedAt) === night)
+      .sort((a, b) => (a.capturedAt?.getTime() ?? 0) - (b.capturedAt?.getTime() ?? 0) || a.path.localeCompare(b.path))
+      .map(l => structuredClone({ ...l, targetName: l.targetName ?? l.targetId }))
+  }
+
+  private copy = ({ targetId: _t, targetName: _n, ...l }: GradableLight & { targetId: string; targetName?: string }): GradableLight => structuredClone(l)
 
   async lightsOf(targetId: string): Promise<GradableLight[]> {
     return [...this.lights.values()]

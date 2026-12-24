@@ -18,6 +18,7 @@ import {
   makeEstimateSirilRun,
   sourceLightPaths,
   makeFrameGrading,
+  makeNightReports,
   makeGallery,
   makeFindDuplicates,
   makeJobScheduler,
@@ -292,9 +293,16 @@ export function composeMessier(db: Database.Database): MessierMosaicService {
   return messier.mosaic
 }
 
+const gradingDeps = (db: Database.Database) => ({ store: new SqliteFrameGradeStore(db), measurer: frameMeasurer, limits: new SqliteGradeLimits(db), clock: systemClock })
+
 /** Frame grading over the index and the FITS files (spec 019). */
 export function composeGrading(db: Database.Database) {
-  return makeFrameGrading({ store: new SqliteFrameGradeStore(db), measurer: frameMeasurer, limits: new SqliteGradeLimits(db), clock: systemClock })
+  return makeFrameGrading(gradingDeps(db))
+}
+
+/** Where a night went, over the same lights and limits (spec 049). */
+export function composeNightReports(db: Database.Database) {
+  return makeNightReports(gradingDeps(db))
 }
 
 /**

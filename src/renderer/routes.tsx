@@ -38,6 +38,7 @@ const StackingAnalysis = page(() => import('./pages/StackingAnalysis'), 'Stackin
 const Insights = page(() => import('./pages/Insights'), 'Insights')
 const Learn = page(() => import('./pages/Learn'), 'Learn')
 const SkyPlanner = page(() => import('./pages/SkyPlanner'), 'SkyPlanner')
+const NightReport = page(() => import('./pages/NightReport'), 'NightReport')
 const SessionTimeline = page(() => import('./pages/SessionTimeline'), 'SessionTimeline')
 
 /** Every page by its route, in the order they are matched. */
@@ -59,6 +60,7 @@ export const ROUTES: ReadonlyArray<{ path: string; page: React.ComponentType | L
   { path: '/analytics', page: StorageAnalytics },
   { path: '/calibration', page: Calibration },
   { path: '/timeline', page: SessionTimeline },
+  { path: '/night-report', page: NightReport },
   { path: '/poster', page: Poster },
   { path: '/projects', page: Projects },
   { path: '/projects/:id', page: ProjectDetail },

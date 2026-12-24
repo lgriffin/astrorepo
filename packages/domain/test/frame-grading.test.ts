@@ -181,9 +181,9 @@ describe('grading frames', () => {
   it('[GRD-003] Given a frame failing several limits, When graded, Then every failed limit is named', () => {
     const report = gradeFrames([light(), light(), light({ measurement: m({ fwhm: 6, starCount: 100, background: 2000 }) })], DEFAULT_GRADE_LIMITS)
     expect(report.grades[2].reasons).toEqual([
-      "FWHM 6 px is more than 1.5× the night's median of 3 px.",
-      "100 stars is under 50% of the night's median of 400 (cloud or haze).",
-      "Background is more than 1.5× the night's median (moon, dawn or cloud)."
+      "FWHM 6 px is more than 1.5× the night's best frames (3 px).",
+      "100 stars is under 50% of the night's best frames (400): cloud or haze.",
+      "Background is more than 1.5× the night's best frames (moon, dawn or cloud)."
     ])
   })
 
@@ -355,9 +355,9 @@ describe('grading at the limits', () => {
     expect(gradeFrames(past, limits).grades[2].reasons).toEqual([
       'Eccentricity 0.6 is above the limit of 0.6 (stars are trailed).',
       'FWHM 4.5 px is above the fixed limit of 4.5 px.',
-      "FWHM 4.5 px is more than 1.5× the night's median of 3 px.",
-      "199 stars is under 50% of the night's median of 400 (cloud or haze).",
-      "Background is more than 1.5× the night's median (moon, dawn or cloud)."
+      "FWHM 4.5 px is more than 1.5× the night's best frames (3 px).",
+      "199 stars is under 50% of the night's best frames (400): cloud or haze.",
+      "Background is more than 1.5× the night's best frames (moon, dawn or cloud)."
     ])
   })
 
@@ -367,8 +367,8 @@ describe('grading at the limits', () => {
     expect(report.grades[2].reasons).toEqual([
       'Eccentricity 0.73 is above the limit of 0.6 (stars are trailed).',
       'FWHM 10 px is above the fixed limit of 9.9 px.',
-      "FWHM 10 px is more than 1.5× the night's median of 2.1 px.",
-      "10 stars is under 33% of the night's median of 401 (cloud or haze)."
+      "FWHM 10 px is more than 1.5× the night's best frames (2.1 px).",
+      "10 stars is under 33% of the night's best frames (401): cloud or haze."
     ])
   })
 

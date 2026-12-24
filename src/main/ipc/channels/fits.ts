@@ -6,12 +6,16 @@ import { analyzeFileQuality, analyzeScanQuality, getQualityMetrics, getSessionQu
 import { getCurrentStorageStats, getStorageHistory, captureStorageSnapshot, getGrowthProjection, getStorageByTarget, getStorageByFilter } from '../../services/storage-analytics'
 import { getCalibrationLibrary, matchCalibrationToLights, getLightCalibrationStatus, getCalibrationSummary } from '../../services/calibration'
 import { getSqlite } from '../../db/connection'
-import { composeCore, composeGrading } from '../../composition'
+import { composeCore, composeGrading, composeNightReports } from '../../composition'
+import { toNightReportsView } from '../../adapters/night-report-presenter'
 import { toGradesView } from '../../adapters/grades-presenter'
 import { toOpenedView } from '../../adapters/gallery-presenter'
 import type { Desktop } from '../../transport/desktop'
 import { validated, type Handle } from './validated'
 import { CSV, gallery } from './shared'
+
+const grading = () => composeGrading(getSqlite())
+const nightReports = () => composeNightReports(getSqlite())
 
 /** FITS scans and headers, quality, storage, calibration, inspection and grades. */
 export function registerFitsChannels(handle: Handle, desktop: Desktop): void {
@@ -153,26 +157,30 @@ export function registerFitsChannels(handle: Handle, desktop: Desktop): void {
     return { stats: computeFileStats(args.file_id) }
   }))
 
-  handle('grades:limits', async () => composeGrading(getSqlite()).limits())
+  handle('grades:limits', async () => grading().limits())
 
-  handle('grades:target', validated('grades:target', async args => toGradesView(await composeGrading(getSqlite()).grade(args.target_id))))
+  handle('grades:target', validated('grades:target', async args => toGradesView(await grading().grade(args.target_id))))
 
   // One batch a call (NFR-014): the page asks again while frames remain, and stops when told to.
-  handle('grades:measure', validated('grades:measure', args => composeGrading(getSqlite()).measureBatch(args.target_id, { retry: args.retry, retryAfter: args.retry_after ?? null })))
+  handle('grades:measure', validated('grades:measure', args => grading().measureBatch(args.target_id, { retry: args.retry, retryAfter: args.retry_after ?? null })))
 
   handle('grades:leave-out-night', validated('grades:leave-out-night', async args => ({
     changed: await composeCore(getSqlite()).leaveOutNight(args.raw_path, args.night, args.left_out)
   })))
 
   handle('grades:override', validated('grades:override', async args => {
-    await composeGrading(getSqlite()).setOverride(args.file_id, args.override)
+    await grading().setOverride(args.file_id, args.override)
     return { ok: true }
   }))
 
   handle('grades:export', validated('grades:export', async args => {
-    const csv = await composeGrading(getSqlite()).exportCsv(args.target_id)
+    const csv = await grading().exportCsv(args.target_id)
     return desktop.saveText('frame-grades.csv', csv, CSV)
   }))
+
+  handle('night-report:get', validated('night-report:get', async args => toNightReportsView(await nightReports().report(args.night), new Date())))
+
+  handle('night-report:measure', validated('night-report:measure', args => nightReports().measure(args.night, { retry: args.retry, retryAfter: args.retry_after ?? null })))
 
   // One read gives the figures and the preview, so opening a file decodes it once.
   handle('inspect:file', validated('inspect:file', async args => {

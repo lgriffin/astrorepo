@@ -35,7 +35,7 @@ Leigh puts first: what is hidden in the files, frame by frame.
 | GRD-001 | Ubiquitous | The system shall measure each light's FWHM, eccentricity, star count, background, noise and SNR from its pixels, reading the source file only. |
 | GRD-002 | Ubiquitous | The system shall measure a colour sensor's raw lights on 2×2 binned luminance, so the Bayer pattern is not taken for stars, and report FWHM in the frame's own pixels. |
 | GRD-003 | Event | When a light fails a grading limit, the system shall mark it rejected and name each limit it failed. |
-| GRD-004 | Ubiquitous | The system shall judge FWHM, star count and background against the median of the light's own night and filter. |
+| GRD-004 | Ubiquitous | The system shall judge FWHM, star count and background against the best frames of the light's own night, filter, camera and exposure: the half with the most stars, without those dimmed to under half the stars of the third-best, then the sharper half of what is left, never fewer than three. |
 | GRD-005 | Event | When the user keeps or rejects a light by hand, the system shall use that choice over the limits until the user clears it. |
 | GRD-006 | Ubiquitous | The system shall weight each kept light by its SNR squared, relative to the target's best kept light. |
 | GRD-007 | Event | When a stack is estimated, laid out or queued, the system shall grade each light with the rest of its target's lights, leave rejected lights out, and remove from the work area only the rejected lights an earlier run placed there, refusing a frame folder that links outside the work area. |
@@ -43,6 +43,7 @@ Leigh puts first: what is hidden in the files, frame by frame.
 | GRD-009 | Ubiquitous | The system shall show each night's FWHM and star count in capture order, as the first step of a target's Stack and process. |
 | GRD-010 | Event | When the user saves grading limits in Settings, the system shall grade every light again without measuring it again. |
 | GRD-011 | Unwanted | If a light cannot be measured, then the system shall show it as not measured with the reason, keep it in the stack, and try every such light once when the user asks to try again. |
+| GRD-012 | Unwanted | If fewer than three lights of a night, filter, camera and exposure had stars that could be measured, then the system shall judge them against the median of those lights, since they give no best frames. |
 
 ## Non-functional
 

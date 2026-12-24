@@ -63,6 +63,7 @@ export const NAV_PLACES: NavPlace[] = [
       { id: 'library', to: '/library', label: 'Library', hint: 'The folders that hold your captures, and their last scan' },
       { id: 'fits', to: '/fits-analyzer', label: 'FITS files', hint: 'What the headers say, file by file' },
       { id: 'nights', to: '/timeline', label: 'Nights', hint: 'Every night you imaged, month by month', also: ['/sessions'] },
+      { id: 'night-report', to: '/night-report', label: 'Night report', hint: 'Where a night went: usable time, cloud, soft or trailed stars, and gaps' },
       { id: 'vespera', to: '/vespera', label: 'Vespera', hint: 'Copy observations off your Vespera over its Wi-Fi' },
       { id: 'storage', to: '/analytics', label: 'Storage', hint: 'How much space your data takes, and how fast it grows' }
     ]
@@ -180,6 +181,17 @@ export function targetLink(targetId: string, tab: TargetTab = 'overview'): strin
 /** The Sky planner opened on a target's mosaic plan (specs/024-sky-geometry). */
 export function mosaicPlannerLink(targetId: string): string {
   return `/sky-planner?mosaic=${encodeURIComponent(targetId)}#mosaic`
+}
+
+/** The night report, on the latest night or the one named (specs/049-night-report). */
+export function nightReportLink(night?: string): string {
+  return night === undefined ? '/night-report' : `/night-report?night=${encodeURIComponent(night)}`
+}
+
+/** The night a report link asks for, or null for the latest. */
+export function reportNightFrom(search: string): string | null {
+  const wanted = new URLSearchParams(search).get('night')
+  return wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) ? wanted : null
 }
 
 /** An astronomy project's page (specs/038-astronomy-projects). */
