@@ -338,6 +338,10 @@ export interface SkyFile {
   filter?: string | null
   /** When the file was last modified, as the index read it; absent where a store does not say. */
   modifiedAt?: string | null
+  /** For a master: how many frames went into it, its whole exposure in seconds, and 1 or 3 colour planes; absent or null where the header does not say. */
+  frames?: number | null
+  totalExposureSec?: number | null
+  channels?: number | null
 }
 
 /** Lights of one target from one folder on one night, which one solve stands for. */

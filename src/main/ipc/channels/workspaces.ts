@@ -1,10 +1,11 @@
 import { toCapturesView, toChangeViews, toCoverageView, toCreatedView, toDrawingView, toGridDefinition, toGridInput, toRevisionSavedView, toWorkspaceSummaries, toWorkspaceView } from '../../adapters/mosaic-workspace-presenter'
+import { toMosaicJoinView } from '../../adapters/mosaic-join-presenter'
 import { fromRuleView, toProjectChange, toProjectSummaries, toProjectView } from '../../adapters/project-presenter'
 import { toComparisonView, toExperimentChange, toExperimentView, toRunView } from '../../adapters/experiment-presenter'
 import { kickJobs } from '../../jobs-host'
 import type { Desktop } from '../../transport/desktop'
 import { validated, type Handle } from './validated'
-import { workspaces, projects, experiments, CSV, JSON_FILE, MARKDOWN } from './shared'
+import { workspaces, projects, experiments, core, refusable, CSV, JSON_FILE, MARKDOWN } from './shared'
 
 /** Mosaic workspaces, projects and experiments. */
 export function registerWorkspacesChannels(handle: Handle, desktop: Desktop): void {
@@ -64,6 +65,14 @@ export function registerWorkspacesChannels(handle: Handle, desktop: Desktop): vo
     const changes = await workspaces().previewChanges(args.workspace_id, toGridDefinition(args.grid))
     return changes ? toChangeViews(changes) : null
   }))
+
+  handle('workspace:joins', validated('workspace:joins', async (args) => {
+    const joins = await core().describeJoins(args.workspace_id)
+    return joins ? toMosaicJoinView(joins) : null
+  }))
+
+  // The plan is worked out again from the index and the disk before anything is queued (MPJ-004).
+  handle('workspace:queue-join', validated('workspace:queue-join', (args) => refusable(() => core().queueJoin(args.workspace_id, args.key, args.timing))))
 
   handle('project:list', async () => toProjectSummaries(await projects().list()))
 

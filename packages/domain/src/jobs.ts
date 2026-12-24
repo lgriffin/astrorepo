@@ -1,3 +1,4 @@
+import type { JoinTask } from './mosaic-join'
 import type { StepProgress } from './provenance'
 import type { SolveTask } from './sky-geometry'
 
@@ -8,10 +9,10 @@ import type { SolveTask } from './sky-geometry'
  */
 
 /**
- * A Siril stack, a Siril_Scripts v2 run, one SyQon CLI step (specs/023-hub-syqon), or a plate
- * solve (specs/024-sky-geometry).
+ * A Siril stack, a Siril_Scripts v2 run, one SyQon CLI step (specs/023-hub-syqon), a plate
+ * solve (specs/024-sky-geometry), or a mosaic's panels joined (specs/051-mosaic-join).
  */
-export type JobKind = 'stack' | 'post-process' | 'syqon' | 'solve'
+export type JobKind = 'stack' | 'post-process' | 'syqon' | 'solve' | 'join'
 export type JobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 /** Waits for the run window and an idle PC, or starts as soon as nothing else is running. */
 export type JobTiming = 'window' | 'now'
@@ -50,9 +51,11 @@ export interface Job {
   progress: StepProgress | null
   /** A plate solve job: the files it solves and with what (specs/024-sky-geometry). */
   solve?: SolveTask | null
+  /** A join: the masters it joins and where the picture goes (specs/051-mosaic-join). */
+  join?: JoinTask | null
 }
 
-export type NewJob = Pick<Job, 'kind' | 'targetId' | 'title' | 'timing' | 'command' | 'prepare' | 'spaceDir' | 'neededBytes' | 'solve'>
+export type NewJob = Pick<Job, 'kind' | 'targetId' | 'title' | 'timing' | 'command' | 'prepare' | 'spaceDir' | 'neededBytes' | 'solve' | 'join'>
 
 // ── Settings ────────────────────────────────────────────────────────────
 
@@ -150,9 +153,9 @@ export interface JobRun {
  * First-run guesses until the PC has a history: Siril stacking a colour target runs at roughly a
  * minute and a half per GB it writes; Siril_Scripts with RC Astro's AI tools runs far slower per GB;
  * one SyQon model over one stack sits between the two; a plate solve takes a few seconds per file it
- * copies.
+ * copies; a join mostly rewrites each panel a few times.
  */
-export const GUESS_SECONDS_PER_GB: Record<JobKind, number> = { stack: 90, 'post-process': 900, syqon: 600, solve: 120 }
+export const GUESS_SECONDS_PER_GB: Record<JobKind, number> = { stack: 90, 'post-process': 900, syqon: 600, solve: 120, join: 90 }
 const MIN_SECONDS = 60
 const HISTORY_RUNS = 5
 const GB = 1024 ** 3
@@ -295,13 +298,17 @@ export function scheduleJobs(input: ScheduleInput): Schedule {
 /** A job that has started this many times and was stopped each time is not started again. */
 export const MAX_JOB_ATTEMPTS = 2
 
+/** The progress key a join's steps are saved under. */
+export const JOIN_PROGRESS_KEY = 'join'
+
 /** What becomes of a job that was running when the app closed. */
 export function afterInterruption(job: Pick<Job, 'attempts'> & { progress?: StepProgress | null }): { state: 'queued' | 'failed'; note: string } {
   if (job.attempts >= MAX_JOB_ATTEMPTS) {
     return { state: 'failed', note: `The app closed while it ran, ${job.attempts} times, so it is not started again. Queue it again to retry.` }
   }
   const p = job.progress
-  return p && p.step > 0 && p.step < p.of
+  // A join's working copies are thrown away, so it never carries on part way (MPJ-012).
+  return p && p.key !== JOIN_PROGRESS_KEY && p.step > 0 && p.step < p.of
     ? { state: 'queued', note: `The app closed while it ran, so it carries on from step ${p.step + 1} of ${p.of} if the frames have not changed.` }
     : { state: 'queued', note: 'The app closed while it ran, so it starts again from the beginning.' }
 }

@@ -5,6 +5,7 @@ import {
   interpretExit,
   estimateJobSeconds,
   jobHistory,
+  JOIN_PROGRESS_KEY,
   parseLiveProgress,
   runToolOf,
   newResults,
@@ -31,6 +32,7 @@ import type { Clock } from '../ports/clock'
 import type { JobLogs, JobSettingsSource, JobStore, MachineMonitor, ProcessRunner, RunningProcess } from '../ports/jobs'
 import type { SirilWorkspace } from '../ports/siril-workspace'
 import type { PrepareSirilWorkspace, SirilWorkspaceResult } from './prepare-siril-workspace'
+import type { RunJoinJob } from './mosaic-join'
 import type { RunSolveJob } from './sky-geometry'
 
 export interface JobSchedulerDeps {
@@ -56,6 +58,8 @@ export interface JobSchedulerDeps {
   clock: Clock
   /** Runs a plate solve job's files one by one (specs/024-sky-geometry); without it a solve job fails. */
   solve?: RunSolveJob
+  /** Runs a mosaic join's panels through Siril (specs/051-mosaic-join); without it a join fails. */
+  join?: RunJoinJob
   /** Called whenever a job starts or finishes, so the host can check the queue again. */
   onChange?: () => void
   /** Targets an archive is working on; their jobs wait until it lets go (ARC-008). */
@@ -188,18 +192,19 @@ export function makeJobScheduler(deps: JobSchedulerDeps): JobScheduler {
   /** Keeps the end of a program's output for a solver to read, without holding a whole Siril log. */
   const OUTPUT_KEPT = 256 * 1024
 
-  /** A plate solve job: each file solved in turn through the same runner, logged and cancellable (SKY-003). */
-  const runSolve = async (job: Job, entry: Entry) => {
+  /**
+   * A job made of several programs run in turn, logged and cancellable: a plate solve job, one file
+   * at a time (SKY-003), or a mosaic join, one panel at a time and then the join (MPJ-006).
+   */
+  const runInTurn = async (job: Job, entry: Entry, work: RunJoinJob, key: string) => {
     deps.logs.append(job.id, `${deps.clock.now().toISOString()} started ${job.title}\n\n`)
-    if (!deps.solve || !job.solve) {
-      await finish(job.id, 'failed', null, 'This job has no files to plate solve.')
-      return
-    }
-    const result = await deps.solve(job, {
+    let reached: StepProgress | null = null
+    const result = await work(job, {
       log: text => deps.logs.append(job.id, text),
       cancelled: () => entry.cancelled || stopping,
       progress: async (step, of, label) => {
-        await deps.store.update(job.id, { progress: { step, of, key: 'solve', label } })
+        reached = { step, of, key, label }
+        await deps.store.update(job.id, { progress: reached })
         deps.onChange?.()
       },
       run: async command => {
@@ -217,12 +222,19 @@ export function makeJobScheduler(deps: JobSchedulerDeps): JobScheduler {
       }
     })
     if (stopping) return
-    if (entry.cancelled) await finish(job.id, 'cancelled', null, `Cancelled while it ran. ${result.note ?? ''}`.trim())
+    if (reached && result.published) await deps.store.update(job.id, { progress: { ...(reached as StepProgress), published: result.published } })
+    // A picture finished before the cancel arrived is kept, and the job says so.
+    if (entry.cancelled && !result.published) await finish(job.id, 'cancelled', null, `Cancelled while it ran. ${result.note ?? ''}`.trim())
+    else if (job.kind === 'join' && result.state === 'failed') await finish(job.id, 'failed', null, await failureNote(job, result.note ?? 'The join failed.'))
     else await finish(job.id, result.state, result.state === 'succeeded' ? 0 : null, result.note)
   }
 
   const run = async (job: Job, entry: Entry) => {
-    if (job.kind === 'solve') return runSolve(job, entry)
+    if (job.kind === 'solve' || job.kind === 'join') {
+      const nothing: RunJoinJob = async () => ({ state: 'failed', note: job.kind === 'solve' ? 'This job has no files to plate solve.' : 'This job has no panels to join.' })
+      if (job.kind === 'solve') return runInTurn(job, entry, (job.solve && deps.solve) || nothing, 'solve')
+      return runInTurn(job, entry, (job.join && deps.join) || nothing, JOIN_PROGRESS_KEY)
+    }
     const { command } = job
     deps.logs.append(job.id, `${deps.clock.now().toISOString()} started ${job.title}\n> ${[command.program, ...command.args].join(' ')}\n\n`)
     let prep: SirilWorkspaceResult | null = null

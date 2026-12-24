@@ -5,7 +5,8 @@ import { formatBytes } from './discovery-presenter'
 
 const HISTORY_SHOWN = 20
 
-const STATE_LABEL: Record<Job['state'], string> = { queued: 'Queued', running: 'Running', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
+/** A job's state in the words the pages use. */
+export const JOB_STATE_LABEL: Record<Job['state'], string> = { queued: 'Queued', running: 'Running', succeeded: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
 
 /** "45 min", "2 h 10 min", "under a minute". */
 export function formatDuration(seconds: number): string {
@@ -77,7 +78,7 @@ function toJobView(job: Job, now: Date, extra: { estimate: JobEstimate | null; w
     title: job.title,
     kind: job.kind,
     state: job.state,
-    stateLabel: STATE_LABEL[job.state],
+    stateLabel: JOB_STATE_LABEL[job.state],
     timing: job.timing,
     queuedAt: job.queuedAt.toISOString(),
     startedAt: job.startedAt?.toISOString() ?? null,

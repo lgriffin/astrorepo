@@ -8,6 +8,7 @@ import { targetLink, workspaceLink, workspaceRevisionFrom } from '@shared/naviga
 import type { WorkspaceChangeView, WorkspaceGridInput, WorkspaceSaveView, WorkspaceView } from '@shared/types'
 import { MosaicCaptures } from '../components/mosaic/MosaicCaptures'
 import { MosaicCoverage } from '../components/mosaic/MosaicCoverage'
+import { MosaicJoin } from '../components/mosaic/MosaicJoin'
 import { MosaicForecast } from '../components/forecast/MosaicForecast'
 import { GridWorkbench, PanelTable } from './MosaicWorkspaces'
 import type { FlushCentre } from '../components/mosaic/GridEditor'
@@ -159,6 +160,7 @@ export function MosaicWorkspaceDetail(): React.ReactElement {
 
         <MosaicCoverage workspaceId={view.id} revision={view.revision} drawing={view.drawing} version={placements} />
         <MosaicForecast workspaceId={view.id} revision={view.revision} version={placements} />
+        <MosaicJoin workspaceId={view.id} version={placements} />
 
         <Card
           title="Change the grid"
