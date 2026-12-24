@@ -7,6 +7,7 @@ import { ProgressStrip } from '../components/cockpit/ProgressStrip'
 import { HiddenDataCard } from '../components/cockpit/HiddenDataCard'
 import { ComingNightsCard } from '../components/cockpit/ComingNightsCard'
 import { ClearSkiesCard } from '../components/cockpit/ClearSkiesCard'
+import { LastNightCard } from '../components/night/LastNightCard'
 import { SetupCard } from '../components/cockpit/SetupCard'
 import { TonightHero } from '../components/cockpit/TonightHero'
 import { Button, Skeleton } from '../components/ui'
@@ -257,6 +258,8 @@ export function Dashboard(): React.ReactElement {
             </EmptyState>
           )}
         </div>
+
+        <LastNightCard />
 
         {/* Clear skies only when it adds to Tonight: not with the forecast off or no night forecast (EUX-005). */}
         {!show('clear-skies') || !showClearSkies(skies) ? null : skies === null ? (

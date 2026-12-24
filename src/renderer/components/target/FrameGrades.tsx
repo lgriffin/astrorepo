@@ -121,7 +121,7 @@ export function FrameGrades({ targetId, onChanged }: { targetId: string; onChang
         )}
       </div>
       <p className="text-xs text-astro-muted">
-        Limits: eccentricity up to {view.limits.maxEccentricity}, FWHM up to {view.limits.maxFwhmRatio}× and stars at least {view.limits.minStarRatio}× the night&apos;s median,
+        Limits: eccentricity up to {view.limits.maxEccentricity}, FWHM up to {view.limits.maxFwhmRatio}× and stars at least {view.limits.minStarRatio}× the night&apos;s best frames,
         background up to {view.limits.maxBackgroundRatio}×{view.limits.maxFwhmPixels !== null ? `, FWHM up to ${view.limits.maxFwhmPixels} px` : ''}.{' '}
         <Link to={settingsLink('grading')} className="text-astro-accent hover:underline">Change limits</Link>
       </p>

@@ -31,6 +31,7 @@ const PAGE_WORDS: Record<string, string> = {
   library: 'folders scan',
   fits: 'headers',
   nights: 'sessions timeline',
+  'night-report': 'last night lost cloud usable gaps',
   vespera: 'ftp copy scope',
   storage: 'disk space',
   images: 'gallery pictures',

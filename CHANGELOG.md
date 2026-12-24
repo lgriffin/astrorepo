@@ -12,6 +12,13 @@ Each entry links its spec, where the EARS requirements live, and its pull reques
 ## [Unreleased]
 
 ### Added
+- **Night report** (spec 049): Data, Night report splits a night's captured time into usable, cloud
+  or haze, bright sky, trailed and soft, target by target, and lists the stretches with no frames and
+  the likely reason. Home shows the latest night for three days after it. The idea comes from
+  [telescopeyoke](https://github.com/Ryan-Clinton/telescopeyoke).
+- **Grading against the best frames** (spec 019, GRD-004): lights are judged against the best frames
+  of their night, filter, camera and exposure instead of the median, so a mostly cloudy night no
+  longer passes its cloudy frames. Some lights kept before may now be rejected; the limits are the same.
 - **Faster library scans** (spec 018, NFR-023, NFR-024, ING-016): headers are read on eight
   background threads with no batches of 20 waiting for their slowest file, and each list of files
   is written as it arrives; the Library page shows files checked for changes and about how long

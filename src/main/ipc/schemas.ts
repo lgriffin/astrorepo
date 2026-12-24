@@ -21,6 +21,7 @@ const relationshipTypes = [
 ] as const
 
 const id = z.string().min(1)
+const calendarDate = z.string().refine(isCalendarDate, 'Expected a calendar date, YYYY-MM-DD')
 /** A SyQon model id as `--list-models` prints it; never a flag or a path. */
 const syqonModel = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
 
@@ -304,6 +305,8 @@ export const schemas = {
   'grades:override': z.object({ file_id: id, override: z.enum(['keep', 'reject']).nullable() }),
   'grades:export': z.object({ target_id: id }),
   'grades:leave-out-night': z.object({ raw_path: z.string().min(1).max(4096), night: z.string().min(1).max(40), left_out: z.boolean() }),
+  'night-report:get': z.object({ night: calendarDate.optional() }),
+  'night-report:measure': z.object({ night: calendarDate, retry: z.boolean().optional(), retry_after: id.nullable().optional() }),
   'inspect:file': z.object({ file_id: id }),
   'gallery:images': z.object({ target_id: id }),
   'gallery:preview': z.object({ target_id: id, path: z.string().min(1).max(4096) }),
@@ -477,7 +480,7 @@ export const schemas = {
   'learning:object': z.object({ target_id: id }),
   'learning:tonight': z.object({
     latitude_deg: z.number().min(-90).max(90),
-    night: z.string().refine(isCalendarDate, 'Expected a calendar date, YYYY-MM-DD'),
+    night: calendarDate,
     planned: z.enum(['full', 'nautical', 'short']).optional()
   }),
   'learning:filters': z.object({ filters: z.array(z.string().max(80)).max(40), scopes: z.array(z.string().max(200)).max(20).optional() }),

@@ -253,11 +253,11 @@ export function measureFrame(plane: Plane, options: { binned: boolean; search?: 
 export interface GradeLimits {
   /** Reject above this eccentricity (trailing, wind, a bumped mount). */
   maxEccentricity: number
-  /** Reject when FWHM exceeds the night's median by this factor (seeing, focus drift, dew). */
+  /** Reject when FWHM exceeds the night's best frames' by this factor (seeing, focus drift, dew). */
   maxFwhmRatio: number
-  /** Reject when the star count falls below this fraction of the night's median (cloud, haze). */
+  /** Reject when the star count falls below this fraction of the night's best frames' (cloud, haze). */
   minStarRatio: number
-  /** Reject when the background exceeds the night's median by this factor (moon, dawn, light cloud). */
+  /** Reject when the background exceeds the night's best frames' by this factor (moon, dawn, light cloud). */
   maxBackgroundRatio: number
   /** Reject above this FWHM in pixels, whatever the night; null for no fixed limit. */
   maxFwhmPixels: number | null
@@ -302,8 +302,10 @@ export interface GradableLight {
   fileId: string
   path: string
   capturedAt: Date | null
-  /** The filter, so a night's medians compare like with like. */
+  /** The filter, so a night's frames are compared like with like. */
   filter: string | null
+  /** The camera that took it, when the header names one: two scopes on one night are judged apart (GRD-004). */
+  camera?: string | null
   /** EXPTIME, when the index has it; integration forecasts add it up (spec 039). */
   exposureSec?: number | null
   /** The index's quality analysis flagged it for rejection; forecasts leave it out unless kept by hand. */
@@ -319,6 +321,9 @@ export interface GradableLight {
 /** A keep or reject made on one frame, or a reject made by leaving out its night. */
 export type OverrideScope = 'frame' | 'night'
 
+/** What a failed limit points at: cloud or haze, a brighter sky, trailed stars, or soft ones. */
+export type FrameCause = 'cloud' | 'bright-sky' | 'trailed' | 'soft'
+
 export interface FrameGrade {
   fileId: string
   path: string
@@ -333,6 +338,8 @@ export interface FrameGrade {
   verdict: GradeVerdict
   /** Each limit the frame failed, in the user's words; or why it is unmeasured, or that the user chose. */
   reasons: string[]
+  /** What the failed limits point at, whatever the user chose; empty when none failed. */
+  causes: FrameCause[]
   override: GradeOverride | null
   overrideBy: OverrideScope | null
   /** SNR squared relative to the best kept frame (0 to 1); null for a frame not kept or without SNR. */
@@ -367,9 +374,47 @@ function median(values: (number | null)[]): number | null {
 
 const groupKey = (night: string | null, filter: string | null) => `${night ?? ''}\u0000${filter ?? ''}`
 
+/** What frames must share to be judged against each other: night, filter, camera and exposure. */
+const setupKey = (night: string | null, l: GradableLight) => [night ?? '', l.filter ?? '', l.camera ?? '', l.exposureSec ?? ''].join('\u0000')
+
 /**
- * Grades every light. FWHM, star count and background are judged against the median of the
- * frame's own night and filter, so a soft night or a narrowband filter does not reject everything;
+ * The fewest frames the best can be: with fewer whose stars could be measured there are no best
+ * frames to judge against, and one lucky frame never sets the bar alone.
+ */
+export const MIN_FRAMES_FOR_BEST = 3
+
+/** What a frame is judged against, and whether it is the best frames' or, with too few, the plain median. */
+export interface Reference {
+  of: 'best frames' | 'median'
+  fwhm: number | null
+  stars: number | null
+  background: number | null
+}
+
+/**
+ * The bar a setup's frames are held to: its best frames, the half with the most stars and then the
+ * sharper half of those, so a night that was mostly cloud does not set a cloudy bar. Stars come
+ * first because thin cloud can shrink stars as it dims them; equal counts go sharpest first. With
+ * too few measured frames it is the median of them all.
+ */
+export function referenceOf(measurements: FrameMeasurement[]): Reference {
+  const usable = measurements.filter(m => m.fwhm !== null && m.starCount > 0)
+  const enough = usable.length >= MIN_FRAMES_FOR_BEST
+  const half = (sorted: FrameMeasurement[]) => sorted.slice(0, Math.max(MIN_FRAMES_FOR_BEST, Math.ceil(sorted.length / 2)))
+  const sharper = (a: FrameMeasurement, b: FrameMeasurement) => (a.fwhm ?? 0) - (b.fwhm ?? 0)
+  const bright = half([...usable].sort((a, b) => b.starCount - a.starCount || sharper(a, b)))
+  const from = enough ? half(bright.sort(sharper)) : measurements
+  return {
+    of: enough ? 'best frames' : 'median',
+    fwhm: median(from.map(m => m.fwhm)),
+    stars: median(from.map(m => m.starCount)),
+    background: median(from.map(m => m.background))
+  }
+}
+
+/**
+ * Grades every light. FWHM, star count and background are judged against the best frames of the
+ * frame's own night, filter, camera and exposure, so a soft night or a narrowband filter does not reject everything;
  * eccentricity and the optional fixed FWHM are absolute. A user's keep or reject wins over the
  * limits. A frame that could not be measured is kept: the app never drops data it has not judged.
  */
@@ -390,34 +435,51 @@ export function gradeFrames(lights: GradableLight[], limits: GradeLimits): Grade
     })
   }
 
+  const setups = new Map<string, FrameMeasurement[]>()
+  for (const l of lights) {
+    if (!l.measurement) continue
+    const key = setupKey(night(l), l)
+    const setup = setups.get(key)
+    if (setup) setup.push(l.measurement)
+    else setups.set(key, [l.measurement])
+  }
+  const references = new Map([...setups].map(([key, measured]) => [key, referenceOf(measured)]))
+
   const grades: FrameGrade[] = lights.map(l => {
     const base = { fileId: l.fileId, path: l.path, capturedAt: l.capturedAt, night: night(l), filter: l.filter, exposureSec: l.exposureSec ?? null, qualityRejected: l.qualityRejected === true, measurement: l.measurement, override: l.override, overrideBy: l.override ? (l.overrideBy ?? 'frame') : null, weight: null }
     const m = l.measurement
     const failed: string[] = []
+    const causes = new Set<FrameCause>()
     if (m) {
-      const med = medians.get(groupKey(base.night, l.filter)) ?? { fwhm: null, stars: null, background: null }
+      const ref = references.get(setupKey(base.night, l)) ?? referenceOf([m])
+      const bar = ref.of === 'best frames' ? "the night's best frames" : "the night's median"
       if (m.eccentricity !== null && m.eccentricity > limits.maxEccentricity) {
         failed.push(`Eccentricity ${round(m.eccentricity)} is above the limit of ${limits.maxEccentricity} (stars are trailed).`)
+        causes.add('trailed')
       }
       if (m.fwhm !== null && limits.maxFwhmPixels !== null && m.fwhm > limits.maxFwhmPixels) {
         failed.push(`FWHM ${round(m.fwhm, 1)} px is above the fixed limit of ${limits.maxFwhmPixels} px.`)
+        causes.add('soft')
       }
-      if (m.fwhm !== null && med.fwhm !== null && m.fwhm > med.fwhm * limits.maxFwhmRatio) {
-        failed.push(`FWHM ${round(m.fwhm, 1)} px is more than ${limits.maxFwhmRatio}× the night's median of ${round(med.fwhm, 1)} px.`)
+      if (m.fwhm !== null && ref.fwhm !== null && m.fwhm > ref.fwhm * limits.maxFwhmRatio) {
+        failed.push(`FWHM ${round(m.fwhm, 1)} px is more than ${limits.maxFwhmRatio}× ${bar} (${round(ref.fwhm, 1)} px).`)
+        causes.add('soft')
       }
-      if (med.stars !== null && med.stars > 0 && m.starCount < med.stars * limits.minStarRatio) {
-        failed.push(`${m.starCount} stars is under ${round(limits.minStarRatio * 100, 0)}% of the night's median of ${Math.round(med.stars)} (cloud or haze).`)
+      if (ref.stars !== null && ref.stars > 0 && m.starCount < ref.stars * limits.minStarRatio) {
+        failed.push(`${m.starCount} stars is under ${round(limits.minStarRatio * 100, 0)}% of ${bar} (${Math.round(ref.stars)}): cloud or haze.`)
+        causes.add('cloud')
       }
-      if (med.background !== null && med.background > 0 && m.background > med.background * limits.maxBackgroundRatio) {
-        failed.push(`Background is more than ${limits.maxBackgroundRatio}× the night's median (moon, dawn or cloud).`)
+      if (ref.background !== null && ref.background > 0 && m.background > ref.background * limits.maxBackgroundRatio) {
+        failed.push(`Background is more than ${limits.maxBackgroundRatio}× ${bar} (moon, dawn or cloud).`)
+        causes.add('bright-sky')
       }
     }
     if (l.override) {
       const reasons = [l.override === 'keep' ? 'Kept by hand.' : base.overrideBy === 'night' ? 'Left out with its night.' : 'Rejected by hand.', ...failed]
-      return { ...base, verdict: l.override, reasons }
+      return { ...base, verdict: l.override, reasons, causes: [...causes] }
     }
-    if (!m) return { ...base, verdict: 'unmeasured', reasons: [l.measureError ? `Not measured: ${l.measureError}` : 'Not measured yet.'] }
-    return { ...base, verdict: failed.length > 0 ? 'reject' : 'keep', reasons: failed }
+    if (!m) return { ...base, verdict: 'unmeasured', reasons: [l.measureError ? `Not measured: ${l.measureError}` : 'Not measured yet.'], causes: [] }
+    return { ...base, verdict: failed.length > 0 ? 'reject' : 'keep', reasons: failed, causes: [...causes] }
   })
 
   const bestSnr = Math.max(0, ...grades.filter(g => g.verdict === 'keep' && g.measurement?.snr).map(g => g.measurement?.snr ?? 0))

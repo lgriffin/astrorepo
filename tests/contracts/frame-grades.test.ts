@@ -61,6 +61,20 @@ describe('SqliteFrameGradeStore', () => {
     expect((await store.lightsOf('m42'))[0]).toMatchObject({ measurement: null, measureError: null, override: 'keep' })
   })
 
+  it('[NRP-002] Given lights with and without a target, When a night is listed, Then each is named by its target, its header or neither, with its camera', async () => {
+    const db = setupTestDb()
+    const scan = seedFitsScan(db)
+    target(db, 'm42')
+    seedFitsFile(db, scan, { id: 'a', filePath: '/a.fit', targetId: 'm42', imageType: 'Light', dateObs: '2026-01-10T21:00:00' })
+    seedFitsFile(db, scan, { id: 'b', filePath: '/b.fit', imageType: 'Light', dateObs: '2026-01-10T21:01:00.123' })
+    seedFitsFile(db, scan, { id: 'c', filePath: '/c.fit', imageType: 'Light', dateObs: '2026-01-10T21:02:00' })
+    db.prepare("UPDATE fits_files SET object_name = 'Mystery', instrument = ' S50 ' WHERE id = 'b'").run()
+    db.prepare("UPDATE fits_files SET object_name = ' ', instrument = '' WHERE id = 'c'").run()
+    const lights = await new SqliteFrameGradeStore(db).lightsOfNight('2026-01-10')
+    expect(lights.map(l => [l.targetId, l.targetName])).toEqual([['m42', 'M42'], [null, 'Mystery'], [null, 'No target name']])
+    expect(lights.slice(1).map(l => l.camera)).toEqual(['S50', null])
+  })
+
   it('[AI-004] Given a light the quality analysis flagged, When listed, Then it says so', async () => {
     const db = setupTestDb()
     const scan = seedFitsScan(db)

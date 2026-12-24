@@ -425,8 +425,10 @@ FWHM over star-count bars in capture order (rejected frames in red), and every f
 grade and the reasons for it.
 
 A light is **rejected** when its eccentricity is above the limit, or its FWHM, star count or
-background is far from the median of its own night and filter (so a soft night is not thrown out
-whole). Set the limits in **Settings > Frame grading**; changing them grades every light again
+background is far from the best frames of its own night, filter, camera and exposure (so a soft
+night is not thrown out whole, and a mostly cloudy one does not pass its cloudy frames). The best
+frames are the half with the most stars, then the sharper half of those. With fewer than three to
+go by, the median stands in. Set the limits in **Settings > Frame grading**; changing them grades every light again
 straight away. **Your choice** beside a frame keeps or rejects it whatever the limits say, until
 you set it back to **By the limits**. A light that could not be read shows why and stays in the
 stack.
