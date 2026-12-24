@@ -94,7 +94,12 @@ describe('horizon files', () => {
     expect(rows[2 + 100]).toBe('100 45.0')
     expect(rows[2 + 102]).toBe('102 10.0')
     expect(rows[2 + 360]).toBe('360 10.0')
-    expect(horizonFile(line([0, 0], [180, 90])).split('\n')[2 + 90]).toBe('90 45.3')
+    expect(horizonFile(line([0, 0], [180, 90])).split('\n')[2 + 90]).toBe('90 45.0')
+  })
+
+  it('[SKL-004] Given a chimney between two whole degrees, When written, Then both stand at its height and the ones beyond do not', () => {
+    const rows = horizonFile(line([0, 0], [0.4, 90], [0.8, 0], [180, 0])).split('\n').slice(2)
+    expect([rows[359], rows[0], rows[1], rows[2]]).toEqual(['359 0.0', '0 90.0', '1 90.0', '2 0.0'])
   })
 
   it('[SKL-004] Given any skyline, When written and read back, Then it is nowhere lower than it was', () => {
@@ -103,7 +108,7 @@ describe('horizon files', () => {
       const before = readSkyline(points)
       const after = readHorizonFile(horizonFile(before.ok ? before.points : []))
       if (!before.ok || !after.ok) return false
-      return after.points.length === 360 && Array.from({ length: 360 }, (_, b) => b).every(b => skylineAltitudeDeg(after.points, b) >= skylineAltitudeDeg(before.points, b) - 1e-9)
+      return after.points.length === 360 && Array.from({ length: 3600 }, (_, b) => b / 10).every(b => skylineAltitudeDeg(after.points, b) >= skylineAltitudeDeg(before.points, b) - 1e-9)
     }), { numRuns: 50 })
   })
 })
@@ -161,13 +166,17 @@ describe('when a target is up', () => {
     expect(upTimes(short, site(), { raHours: 5, decDeg: 51.5 })).toMatchObject({ windows: [{ start: short.darkStart, end: short.darkEnd }], hours: 1.99 })
   })
 
-  it('[SKL-005] Given a tree part way and a thin pole, When the times are worked out, Then the tree splits them and the pole does not', () => {
+  it('[SKL-005] Given a tree part way and a thin pole, When the times are worked out, Then the tree splits them and the pole does not, though its minutes are not counted', () => {
     const tree = site({ lowestAltitudeDeg: 20, skyline: line([0, 0], [160, 0], [161, 80], [180, 80], [181, 0]) })
     const windows = upTimes(night(1, 9), tree, M42)?.windows ?? []
     expect(windows).toHaveLength(2)
     expect(windows[0].end.getTime()).toBeLessThan(windows[1].start.getTime())
     const pole = site({ lowestAltitudeDeg: 20, skyline: line([0, 0], [179.6, 0], [179.7, 80], [180.2, 80], [180.3, 0]) })
-    expect(upTimes(night(1, 9), pole, M42)?.windows).toHaveLength(1)
+    const past = upTimes(night(1, 9), pole, M42)
+    expect(past?.windows).toHaveLength(1)
+    // The window is as long as with no pole (6.37 h); the pole hides a few minutes of it.
+    expect(past?.hours).toBeLessThan(6.36)
+    expect(past?.hours).toBeGreaterThan(6.28)
   })
 
   it('[SKL-005] Given a target that never clears the horizon, or a night with no samples, When asked, Then there are no times', () => {

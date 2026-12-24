@@ -6,6 +6,11 @@ function makeObserver(lat: number, lon: number, elevation = 0): Astronomy.Observ
   return new Astronomy.Observer(lat, lon, elevation)
 }
 
+/** Noon at the site on the evening's date, by the sun, as the planner's nights are counted: 12:00 UTC is already night far east. */
+function siteNoon(date: string, lon: number): Astronomy.AstroTime {
+  return Astronomy.MakeTime(new Date(Date.parse(`${date}T12:00:00Z`) - (lon / 15) * 60 * 60 * 1000))
+}
+
 export function getTargetAltitudeCurve(
   targetId: string,
   date: string,
@@ -24,7 +29,7 @@ export function getTargetAltitudeCurve(
   const raDeg = target.ra_hours * 15
   const dec = target.dec_degrees
 
-  const noon = Astronomy.MakeTime(new Date(`${date}T12:00:00Z`))
+  const noon = siteNoon(date, lon)
   const sunset = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, -1, noon, 1)
   const sunrise = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, +1, noon, 1)
 
@@ -77,7 +82,7 @@ export function getTwilightTimes(
   elevation = 0
 ): TwilightTimes {
   const observer = makeObserver(lat, lon, elevation)
-  const noon = Astronomy.MakeTime(new Date(`${date}T12:00:00Z`))
+  const noon = siteNoon(date, lon)
 
   const sunset = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, -1, noon, 1)
   const sunrise = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, +1, noon, 1)

@@ -154,6 +154,7 @@ export interface UpTimes {
   windows: UpWindow[]
   /** When it stands highest while it can be shot. */
   highest: { at: Date; altitudeDeg: number }
+  /** Time it is really above the horizon: a brief gap inside a window is not counted. */
   hours: number
 }
 
@@ -173,6 +174,7 @@ export function upTimes(night: NightSky, site: Site, target: Pick<SkyTarget, 'ra
   const windows: { start: number; end: number }[] = []
   let highest: { at: number; altitudeDeg: number } | null = null
   let next = 0
+  let total = 0
   for (let ms = startMs; ms < endMs; ms += MINUTE_MS) {
     while (next < night.samples.length && night.samples[next].at.getTime() <= ms) next++
     const sample = night.samples[Math.max(0, next - 1)]
@@ -181,12 +183,12 @@ export function upTimes(night: NightSky, site: Site, target: Pick<SkyTarget, 'ra
     const altitude = altitudeDeg(site.latitudeDeg, lst, target.raHours, target.decDeg)
     if (!highest || altitude > highest.altitudeDeg) highest = { at: ms, altitudeDeg: altitude }
     const end = Math.min(ms + MINUTE_MS, endMs)
+    total += end - ms
     const last = windows[windows.length - 1]
     if (last && ms - last.end <= BRIEF_GAP_MIN * MINUTE_MS) last.end = end
     else windows.push({ start: ms, end })
   }
   if (!highest) return null
-  const total = windows.reduce((sum, w) => sum + w.end - w.start, 0)
   return {
     windows: windows.map(w => ({ start: new Date(w.start), end: new Date(w.end) })),
     highest: { at: new Date(highest.at), altitudeDeg: Math.round(highest.altitudeDeg) },

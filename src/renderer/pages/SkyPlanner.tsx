@@ -143,11 +143,12 @@ export function SkyPlanner(): React.ReactElement {
 
   const [up, setUp] = useState<Extract<UpTonightView, { status: 'ok' }> | null>(null)
   const [upFailed, setUpFailed] = useState(false)
+  const [siteRefused, setSiteRefused] = useState(false)
   const [find, setFind] = useState('')
   const date = picked ?? up?.night ?? new Date().toISOString().slice(0, 10)
   const [moonInfo, setMoonInfo] = useState<MoonInfo | null>(null)
   const [twilight, setTwilight] = useState<TwilightTimes | null>(null)
-  const [selectedTarget, setSelectedTarget] = useState<string | null>(null)
+  const [selectedTarget, setSelectedTarget] = useState<{ id: string; name: string } | null>(null)
   const [altitudeCurve, setAltitudeCurve] = useState<AltitudePoint[]>([])
   const [visibility, setVisibility] = useState<MonthlyVisibility[]>([])
   const [loading, setLoading] = useState(false)
@@ -175,8 +176,14 @@ export function SkyPlanner(): React.ReactElement {
     const request = ++upRequest.current
     setLoading(true)
     setUpFailed(false)
+    // Another night's targets never stand under this night's date.
+    setUp(null)
     invoke<UpTonightView>('sky:up-tonight', picked ? { night: picked } : {})
-      .then(v => { if (request === upRequest.current) setUp(v.status === 'ok' ? v : null) })
+      .then(v => {
+        if (request !== upRequest.current) return
+        setUp(v.status === 'ok' ? v : null)
+        setSiteRefused(v.status === 'no-site')
+      })
       .catch(() => { if (request === upRequest.current) setUpFailed(true) })
       .finally(() => { if (request === upRequest.current) setLoading(false) })
   }, [picked])
@@ -209,19 +216,23 @@ export function SkyPlanner(): React.ReactElement {
     if (locationLoaded) loadPlan()
   }, [locationLoaded, loadPlan])
 
-  const loadTargetDetail = useCallback(async (targetId: string) => {
-    if (lat === null || lon === null) return
-    setSelectedTarget(targetId)
-
-    const [curve, vis] = await Promise.all([
-      invoke<{ points: AltitudePoint[] }>('sky:altitude-curve', { target_id: targetId, date, lat, lon, elevation }).then(r => r.points),
-      invoke<{ months: MonthlyVisibility[] }>('sky:target-visibility', { target_id: targetId, lat, lon, elevation }).then(r => r.months)
-    ])
-
-    setAltitudeCurve(curve)
-    setVisibility(vis)
-  }, [lat, lon, elevation, date])
-
+  // The curve is for the night on screen: picking another works it out again, and a slow answer for
+  // the night or target before is dropped.
+  const selectedId = selectedTarget?.id
+  useEffect(() => {
+    if (!selectedId || lat === null || lon === null) return
+    let current = true
+    setAltitudeCurve([])
+    void Promise.all([
+      invoke<{ points: AltitudePoint[] }>('sky:altitude-curve', { target_id: selectedId, date, lat, lon, elevation }).then(r => r.points),
+      invoke<{ months: MonthlyVisibility[] }>('sky:target-visibility', { target_id: selectedId, lat, lon, elevation }).then(r => r.months)
+    ]).then(([curve, vis]) => {
+      if (!current) return
+      setAltitudeCurve(curve)
+      setVisibility(vis)
+    })
+    return () => { current = false }
+  }, [selectedId, lat, lon, elevation, date])
 
   if (!locationLoaded) {
     return (
@@ -248,7 +259,6 @@ export function SkyPlanner(): React.ReactElement {
   }
 
   const found = findByName(up?.targets ?? [], find)
-  const selectedName = up?.targets.find(t => t.targetId === selectedTarget)?.targetName
 
   return (
     <PageContainer
@@ -350,6 +360,8 @@ export function SkyPlanner(): React.ReactElement {
               <p className="text-astro-muted text-sm">Could not work out what is up. <LinkButton onClick={loadUp}>Try again</LinkButton></p>
             ) : loading && !up ? (
               <Loading label="Working out what is up" />
+            ) : siteRefused ? (
+              <p className="text-astro-muted text-sm">Your site&rsquo;s latitude or longitude is not valid. <LinkButton onClick={() => navigate(settingsLink('location'))}>Set your site in Settings</LinkButton></p>
             ) : !up?.dark ? (
               <p className="text-astro-muted text-sm">The sky does not get dark enough that night.</p>
             ) : found.length === 0 ? (
@@ -372,8 +384,8 @@ export function SkyPlanner(): React.ReactElement {
                     {found.slice(0, UP_ROWS).map(t => (
                       <tr
                         key={t.targetId}
-                        {...pressable(() => loadTargetDetail(t.targetId), { row: true })}
-                        className={`border-b border-astro-border/50 cursor-pointer hover:bg-astro-bg/50 transition-colors ${selectedTarget === t.targetId ? 'bg-astro-accent/10' : ''}`}
+                        {...pressable(() => setSelectedTarget({ id: t.targetId, name: t.targetName }), { row: true })}
+                        className={`border-b border-astro-border/50 cursor-pointer hover:bg-astro-bg/50 transition-colors ${selectedId === t.targetId ? 'bg-astro-accent/10' : ''}`}
                       >
                         <td className="py-2 pr-3 text-astro-text">
                           {t.targetName}
@@ -398,7 +410,7 @@ export function SkyPlanner(): React.ReactElement {
           {/* Target Detail Panel */}
           <div className="bg-astro-surface border border-astro-border rounded-lg p-4">
             <h2 className="text-base font-semibold text-astro-text mb-3">
-              {selectedName ? `${selectedName}` : 'Select a target'}
+              {selectedTarget?.name ?? 'Select a target'}
             </h2>
             {selectedTarget && altitudeCurve.length > 0 ? (
               <div className="space-y-4">

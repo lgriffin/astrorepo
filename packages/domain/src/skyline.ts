@@ -91,14 +91,15 @@ export function readHorizonFile(text: string): SkylineReading {
 }
 
 /**
- * The skyline as a horizon file: every whole degree from 0 to 360, each at the highest the skyline
- * reaches within half a degree and rounded up to a tenth, so a chimney between two degrees is kept.
+ * The skyline as a horizon file: every whole degree from 0 to 360, rounded up to a tenth. A corner
+ * between two degrees raises both to its height, so the line a program draws between them is
+ * nowhere below the skyline, however narrow the chimney.
  */
 export function horizonFile(skyline: SkylinePoint[]): string {
   const heightAt = (degree: number): number => {
-    const near = skyline.filter(p => Math.abs(((p.bearingDeg - degree + 540) % 360) - 180) <= 0.5).map(p => p.altitudeDeg)
-    const highest = Math.max(skylineAltitudeDeg(skyline, degree - 0.5), skylineAltitudeDeg(skyline, degree), skylineAltitudeDeg(skyline, degree + 0.5), ...near)
-    return Math.ceil(Math.round(highest * 1000) / 100) / 10
+    const near = skyline.filter(p => Math.abs(((p.bearingDeg - degree + 540) % 360) - 180) < 1).map(p => p.altitudeDeg)
+    const highest = Math.max(skylineAltitudeDeg(skyline, degree), ...near)
+    return Math.ceil(highest * 10 - 1e-9) / 10
   }
   const rows = Array.from({ length: 361 }, (_, degree) => `${degree} ${heightAt(degree % 360).toFixed(1)}`)
   return ['# Skyline from astrorepo', '# bearing altitude, in degrees, bearing from true north through east', ...rows, ''].join('\n')
