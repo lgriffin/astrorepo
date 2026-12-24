@@ -79,6 +79,9 @@ import {
   makePlanMosaic,
   makePreferredSolver,
   makeQueueSolves,
+  makeDescribeJoins,
+  makeQueueJoin,
+  makeRunJoinJob,
   makeRunSolveJob,
   makeSaveMosaicPlan,
   makePlanComet,
@@ -139,6 +142,7 @@ import { WindowsAppPathsRegistry } from './adapters/windows-app-paths'
 import { SqliteMosaicStore, SqliteSolveStore } from './adapters/sqlite-sky-geometry'
 import { SqliteIntegrationGoalSource, SqliteMosaicAssignmentStore, SqliteMosaicWorkspaceStore } from './adapters/sqlite-mosaic-workspace'
 import { SqliteProjectSources, SqliteProjectStore } from './adapters/sqlite-projects'
+import { NodeJoinArea } from './adapters/node-join-area'
 import { AstapPlateSolver, SirilPlateSolver } from './adapters/node-plate-solvers'
 import { NodeImagePixels } from './adapters/node-image-pixels'
 import { SqliteGalleryCatalogue, SqlitePaletteStore } from './adapters/sqlite-gallery'
@@ -378,6 +382,7 @@ export function composeCore(db: Database.Database) {
   const planMosaic = makePlanMosaic(sky)
   const comets = new SqliteCometStore(db, systemClock)
   const workspaces = composeWorkspaces(db, { planMosaic, settings: planningSettings, ephemeris, solves, mosaics, selection: grading, hashes })
+  const describeJoins = makeDescribeJoins({ captures: workspaces.captures, solves, tools, jobs: jobStore, workspace: new NodeSirilWorkspace(db), folder: w => folders.mosaicDir(w) })
   const library = { store: new SqliteLibraryLayoutStore(db), folders: new NodeLibraryFolders(isAstronomicalName) }
   return {
     /** Which folder holds each part of the library, with a suggestion (specs/044-library-layout). */
@@ -462,6 +467,9 @@ export function composeCore(db: Database.Database) {
       clock: systemClock,
       workDir: id => folders.solveWorkDir(id)
     }),
+    /** Joining a mosaic's masters into one picture with Siril (specs/051-mosaic-join). */
+    describeJoins,
+    queueJoin: makeQueueJoin({ describe: describeJoins, tools, store: jobStore, clock: systemClock }),
     describeTargetGeometry: makeDescribeTargetGeometry({ store: solves, mosaics }),
     planMosaic,
     saveMosaicPlan: makeSaveMosaicPlan({ store: solves, mosaics, clock: systemClock }),
@@ -564,6 +572,7 @@ export function composeJobs(db: Database.Database, options: JobsHostOptions): Jo
     readOnlyDirs: () => composeFolders(db).readOnlyDirs(),
     clock: systemClock,
     solve: makeRunSolveJob({ solvers: plateSolvers(), store: new SqliteSolveStore(db), clock: systemClock }),
+    join: makeRunJoinJob({ area: new NodeJoinArea(), clock: systemClock }),
     onChange: options.onChange,
     holds: targetHolds
   })

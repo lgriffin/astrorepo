@@ -76,6 +76,15 @@ export function jobStoreContract(adapterName: string, make: () => JobStore): voi
       expect((await store.update(job.id, { progress: null })).progress).toBeNull()
     })
 
+    it('[MPJ-004] Given a mosaic join, When added, Then the masters it joins and where its picture goes come back with it', async () => {
+      const store = make()
+      const panel = (panelId: string, raDeg: number) => ({ panelId, path: `D:/m/${panelId}.fit`, targetId: 'm31', field: { raDeg, decDeg: 41, rotationDeg: 0, scaleArcsec: 2.39, widthPx: 1080, heightPx: 1920 }, exposureSec: null, frames: 40, sizeBytes: 1000 })
+      const join = { workspaceId: 'w1', workspaceName: 'M 31', revision: 2, filter: 'Ha', program: 'siril-cli', folder: 'D:/work/mosaics/M_31-w1', name: 'M_31_Ha_r2_2panels', panels: [panel('R1C1', 10), panel('R1C2', 10.6)], leftOut: [{ path: 'D:/m/old.fit', panelId: null, why: 'It is not plate solved yet.' }] }
+      const job = await store.add(newJob({ kind: 'join', prepare: null, join }), new Date('2026-12-24T20:00:00Z'))
+      expect(await store.get(job.id)).toMatchObject({ kind: 'join', join })
+      expect((await store.add(newJob(), new Date('2026-12-24T20:00:00Z'))).join ?? null).toBeNull()
+    })
+
     it('[SKY-003] Given a plate solve job, When added, Then its solver and files come back with it', async () => {
       const store = make()
       const solve = {

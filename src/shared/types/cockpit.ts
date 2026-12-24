@@ -428,7 +428,7 @@ export interface JobView {
   /** The target the job works on, so its page can list it. */
   targetId: string
   title: string
-  kind: 'stack' | 'post-process' | 'syqon' | 'solve'
+  kind: 'stack' | 'post-process' | 'syqon' | 'solve' | 'join'
   state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
   stateLabel: string
   timing: 'window' | 'now'

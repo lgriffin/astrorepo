@@ -95,6 +95,7 @@ export type RunTool = keyof typeof EXIT_CODES
 export function runToolOf(kind: JobKind, solver?: SolverId): RunTool {
   switch (kind) {
     case 'stack':
+    case 'join':
       return 'siril'
     case 'post-process':
       return 'siril-scripts'

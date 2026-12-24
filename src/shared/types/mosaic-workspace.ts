@@ -222,3 +222,48 @@ export interface WorkspaceCoverageView {
   /** Captures not solved yet, which add no coverage. */
   unsolved: number
 }
+
+/** One picture a mosaic's masters can be joined into (specs/051-mosaic-join). */
+export interface MosaicJoinOption {
+  /** Sent back to queue this join. */
+  key: string
+  /** "Ha", or "No filter". */
+  filter: string
+  /** "3 of 4 panels, 6 h 20 min" */
+  summary: string
+  panels: { panelId: string; name: string; path: string; /** "2 h, 240 frames"; null when its header says neither. */ depth: string | null }[]
+  /** "R2C2 has no master with this filter, so the picture has a hole there."; null when none is missing. */
+  missing: string | null
+  leftOut: MosaicLeftOut[]
+  /** "Needs up to 4.1 GB while it runs; 120 GB is free." */
+  space: string
+  /** Why it cannot be queued now; null when it can. */
+  refusal: string | null
+}
+
+export interface MosaicLeftOut {
+  path: string
+  /** "R1C1: master.fit", or the file's name when it is on no panel. */
+  label: string
+  why: string
+}
+
+export interface MosaicJoinRun {
+  id: string
+  title: string
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  stateLabel: string
+  /** ISO instant it finished, or was queued. */
+  at: string
+  note: string | null
+  /** The picture it published. */
+  output: string | null
+}
+
+export interface MosaicJoinView {
+  revision: number
+  joins: MosaicJoinOption[]
+  leftOut: MosaicLeftOut[]
+  folder: string
+  runs: MosaicJoinRun[]
+}
