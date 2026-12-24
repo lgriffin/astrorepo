@@ -30,6 +30,17 @@ describe('the bar a night is judged against', () => {
     expect(referenceOf([...thin, ...clear])).toEqual({ of: 'best frames', fwhm: 3.2, stars: 432, background: 1000 })
   })
 
+  it('[GRD-004] Given a clear minority softer than the cloud after it, When graded, Then sharp cloudy frames do not set the star bar', () => {
+    const lights = [...run(0, 10), ...run(10, 30, { measurement: m({ starCount: 40, fwhm: 2 }) })]
+    expect(referenceOf(lights.map(l => l.measurement as FrameMeasurement))).toMatchObject({ fwhm: 3, stars: 400 })
+    const grades = gradeFrames(lights, DEFAULT_GRADE_LIMITS)
+    expect([grades.kept, grades.rejected]).toEqual([10, 30])
+    // Half the third-best frame's stars still counts as clear; one star fewer does not.
+    const spread = (stars: number) => [...Array.from({ length: 3 }, () => m()), ...Array.from({ length: 9 }, () => m({ starCount: stars, fwhm: 2 }))]
+    expect(referenceOf(spread(200)).stars).toBe(200)
+    expect(referenceOf(spread(199)).stars).toBe(400)
+  })
+
   it('[GRD-004] Given equal star counts, When the best are chosen, Then the sharper frames win the tie', () => {
     const list = [5, 5, 5, 2, 2, 2, 2, 2].map(fwhm => m({ fwhm }))
     expect(referenceOf(list).fwhm).toBe(2)
@@ -69,10 +80,10 @@ describe('where the night went', () => {
   })
 
   it('[NRP-001] Given a verdict and its causes, When placed, Then a kept light is usable whatever it failed', () => {
-    expect(bucketOf({ verdict: 'keep', causes: ['soft'] })).toBe('usable')
-    expect(bucketOf({ verdict: 'reject', causes: ['soft', 'trailed'] })).toBe('trailed')
-    expect(bucketOf({ verdict: 'reject', causes: [] })).toBe('left-out')
-    expect(bucketOf({ verdict: 'unmeasured', causes: [] })).toBe('not-measured')
+    expect(bucketOf({ verdict: 'keep', causes: ['soft'], measurement: m() })).toBe('usable')
+    expect(bucketOf({ verdict: 'reject', causes: ['soft', 'trailed'], measurement: m() })).toBe('trailed')
+    expect(bucketOf({ verdict: 'reject', causes: [], measurement: null })).toBe('left-out')
+    expect(bucketOf({ verdict: 'unmeasured', causes: [], measurement: null })).toBe('not-measured')
   })
 
   it('[NRP-002] Given two targets and two filters, When reported, Then each has its lights, captured and usable time, the longest first', () => {
@@ -95,6 +106,21 @@ describe('where the night went', () => {
     const undated = light(0, { capturedAt: null })
     expect(withoutCopies([a, copy, other, undated, { ...undated, fileId: 'u2' }]).map(l => l.fileId)).toEqual([a.fileId, 'other', undated.fileId, 'u2'])
     expect(report([a, copy]).frames).toBe(1)
+  })
+
+  it('[NRP-004] Given two scopes of one model saving the same file name at the same moment, When their lights measure differently, Then neither is dropped as a copy', () => {
+    const a = light(0, { path: '/one/Light_1.fit' })
+    const same = (over: Partial<FrameMeasurement>, fileId: string) => ({ ...a, fileId, path: `/${fileId}/Light_1.fit`, measurement: m(over) })
+    for (const over of [{ starCount: 390 }, { background: 1010 }, { noise: 21 }]) {
+      expect(withoutCopies([a, same(over, 'two'), same(over, 'copy-of-two')]).map(l => l.fileId)).toEqual([a.fileId, 'two'])
+    }
+    expect(withoutCopies([a, { ...a, fileId: 'unmeasured', measurement: null }])).toHaveLength(1)
+  })
+
+  it('[NRP-005] Given an unmeasured light kept by hand, and an unreadable one left out by hand, When reported, Then the first is not counted as usable nor the second as unreadable', () => {
+    const lights = [...run(0, 3), light(3, { measurement: null, override: 'keep' }), light(4, { measurement: null, measureError: 'Truncated.', override: 'reject' })]
+    expect(split(lights)).toEqual([['usable', 3, 180], ['left-out', 1, 60], ['not-measured', 1, 60]])
+    expect(report(lights).unreadable).toBe(0)
   })
 
   it('[NRP-005] Given lights not measured, one of them unreadable, When reported, Then they are not counted as usable', () => {
@@ -125,6 +151,12 @@ describe('gaps', () => {
   it('[NRP-003] Given frames always two minutes apart, When one stretch is longer, Then only the time beyond the usual is lost', () => {
     const slow = [0, 3, 6, 9, 21, 24].map(t => light(t))
     expect(gaps(slow).map(g => g.seconds)).toEqual([9 * 60])
+  })
+
+  it('[NRP-003] Given a run where most stretches are long pauses, When reported, Then every pause is a gap at its full length', () => {
+    expect(gaps([0, 21, 42].map(t => light(t))).map(g => g.seconds)).toEqual([20 * 60, 20 * 60])
+    // Half the stretches are pauses: the usual is the short one, not halfway between.
+    expect(gaps([0, 2, 23, 25, 46].map(t => light(t))).map(g => g.seconds)).toEqual([19 * 60, 19 * 60])
   })
 
   it('[NRP-003] Given a change of target, filter or exposure across a gap, or cloud beside it, When reported, Then that is the reason', () => {

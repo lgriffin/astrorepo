@@ -1,4 +1,4 @@
-import type { FrameCause, FrameGrade, GradableLight, GradeLimits } from './frame-grading'
+import type { FrameCause, FrameGrade, FrameMeasurement, GradableLight, GradeLimits } from './frame-grading'
 import { gradeFrames } from './frame-grading'
 
 /**
@@ -71,22 +71,32 @@ export const GAP_MIN_SEC = 5 * 60
 /** The likeliest cause when several limits failed: cloud also softens stars and lifts the sky. */
 const CAUSE_ORDER: readonly FrameCause[] = ['cloud', 'bright-sky', 'trailed', 'soft']
 
-export function bucketOf(grade: Pick<FrameGrade, 'verdict' | 'causes'>): NightBucket {
+export function bucketOf(grade: Pick<FrameGrade, 'verdict' | 'causes' | 'measurement'>): NightBucket {
+  // A light kept by hand but never measured is not known to be usable (NRP-005).
+  if (grade.verdict !== 'reject' && !grade.measurement) return 'not-measured'
   if (grade.verdict === 'keep') return 'usable'
-  if (grade.verdict === 'unmeasured') return 'not-measured'
   return CAUSE_ORDER.find(c => grade.causes.includes(c)) ?? 'left-out'
 }
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
 
-/** One of each capture: a copy of a frame in a second folder is the same moment, camera and file name. */
+/** Whether both lights were measured and came out different, so they cannot be the same picture. */
+function measuredApart(a: FrameMeasurement | null, b: FrameMeasurement | null): boolean {
+  return a !== null && b !== null && (a.starCount !== b.starCount || a.background !== b.background || a.noise !== b.noise)
+}
+
+/**
+ * One of each capture: a copy of a frame in a second folder is the same moment, camera and file
+ * name. Two scopes of one model can match on all three, so lights that measure differently are both
+ * kept.
+ */
 export function withoutCopies(lights: NightLight[]): NightLight[] {
-  const seen = new Set<string>()
+  const seen = new Map<string, NightLight[]>()
   return lights.filter(l => {
     if (!l.capturedAt) return true
     const key = [l.capturedAt.getTime(), l.camera ?? '', baseName(l.path).toLowerCase()].join('\u0000')
-    if (seen.has(key)) return false
-    seen.add(key)
+    if (seen.get(key)?.some(other => !measuredApart(other.measurement, l.measurement))) return false
+    push(seen, key, l)
     return true
   })
 }
@@ -98,10 +108,13 @@ interface Timed {
   end: number
 }
 
-function middle(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b)
-  const mid = sorted.length >> 1
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+/**
+ * The usual time between frames: the lower quartile, so a run full of pauses does not make pausing
+ * usual. A stretch long enough to be a gap is never usual, however often it happens.
+ */
+function usualBetween(between: number[]): number {
+  const quartile = [...between].sort((a, b) => a - b)[Math.floor((between.length - 1) / 4)]
+  return quartile < GAP_MIN_SEC * 1000 ? quartile : 0
 }
 
 function reasonFor(a: Timed, b: Timed): Pick<NightGap, 'reason' | 'before' | 'after'> {
@@ -119,7 +132,7 @@ function gapsOf(camera: string | null, frames: Timed[]): NightGap[] {
   const run = [...frames].sort((a, b) => a.start - b.start)
   if (run.length < 2) return []
   const between = run.slice(1).map((f, i) => Math.max(0, f.start - run[i].end))
-  const usual = middle(between)
+  const usual = usualBetween(between)
   return between.flatMap((ms, i) => {
     const seconds = (ms - usual) / 1000
     if (seconds < GAP_MIN_SEC) return []
@@ -144,6 +157,7 @@ export function buildNightReport(night: string, all: NightLight[], limits: Grade
   const byTarget = new Map<string, NightLight[]>()
   for (const l of lights) push(byTarget, targetKey(l), l)
 
+  let unreadable = 0
   const totals = new Map<NightBucket, BucketTotal>(NIGHT_BUCKETS.map(bucket => [bucket, { bucket, frames: 0, seconds: 0 }]))
   const rows = new Map<string, NightTargetRow>()
   const cameras = new Map<string | null, Timed[]>()
@@ -152,6 +166,7 @@ export function buildNightReport(night: string, all: NightLight[], limits: Grade
     mine.forEach((light, i) => {
       const bucket = bucketOf(grades[i])
       const seconds = light.exposureSec ?? 0
+      if (bucket === 'not-measured' && light.measureError) unreadable++
       const total = totals.get(bucket)
       if (total) {
         total.frames++
@@ -171,7 +186,6 @@ export function buildNightReport(night: string, all: NightLight[], limits: Grade
     })
   }
 
-  const unreadable = lights.filter(l => !l.measurement && l.measureError).length
   const timed = [...cameras.values()].flat()
   return {
     night,

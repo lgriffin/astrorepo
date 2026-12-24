@@ -35,7 +35,7 @@ Leigh puts first: what is hidden in the files, frame by frame.
 | GRD-001 | Ubiquitous | The system shall measure each light's FWHM, eccentricity, star count, background, noise and SNR from its pixels, reading the source file only. |
 | GRD-002 | Ubiquitous | The system shall measure a colour sensor's raw lights on 2×2 binned luminance, so the Bayer pattern is not taken for stars, and report FWHM in the frame's own pixels. |
 | GRD-003 | Event | When a light fails a grading limit, the system shall mark it rejected and name each limit it failed. |
-| GRD-004 | Ubiquitous | The system shall judge FWHM, star count and background against the best frames of the light's own night, filter, camera and exposure: the half with the most stars, then the sharper half of those, never fewer than three. |
+| GRD-004 | Ubiquitous | The system shall judge FWHM, star count and background against the best frames of the light's own night, filter, camera and exposure: the half with the most stars, without those dimmed to under half the stars of the third-best, then the sharper half of what is left, never fewer than three. |
 | GRD-005 | Event | When the user keeps or rejects a light by hand, the system shall use that choice over the limits until the user clears it. |
 | GRD-006 | Ubiquitous | The system shall weight each kept light by its SNR squared, relative to the target's best kept light. |
 | GRD-007 | Event | When a stack is estimated, laid out or queued, the system shall grade each light with the rest of its target's lights, leave rejected lights out, and remove from the work area only the rejected lights an earlier run placed there, refusing a frame folder that links outside the work area. |

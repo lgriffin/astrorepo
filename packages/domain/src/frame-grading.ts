@@ -383,6 +383,9 @@ const setupKey = (night: string | null, l: GradableLight) => [night ?? '', l.fil
  */
 export const MIN_FRAMES_FOR_BEST = 3
 
+/** A frame with fewer than this share of the clearest frames' stars was dimmed, however sharp it looks. */
+const CLEAR_STAR_SHARE = 0.5
+
 /** What a frame is judged against, and whether it is the best frames' or, with too few, the plain median. */
 export interface Reference {
   of: 'best frames' | 'median'
@@ -394,8 +397,10 @@ export interface Reference {
 /**
  * The bar a setup's frames are held to: its best frames, the half with the most stars and then the
  * sharper half of those, so a night that was mostly cloud does not set a cloudy bar. Stars come
- * first because thin cloud can shrink stars as it dims them; equal counts go sharpest first. With
- * too few measured frames it is the median of them all.
+ * first because thin cloud can shrink stars as it dims them; equal counts go sharpest first. When
+ * under half the night was clear, that first half still holds dimmed frames, so any with under half
+ * the stars of the third-best frame is dropped before sharpness is looked at. With too few measured
+ * frames it is the median of them all.
  */
 export function referenceOf(measurements: FrameMeasurement[]): Reference {
   const usable = measurements.filter(m => m.fwhm !== null && m.starCount > 0)
@@ -403,7 +408,9 @@ export function referenceOf(measurements: FrameMeasurement[]): Reference {
   const half = (sorted: FrameMeasurement[]) => sorted.slice(0, Math.max(MIN_FRAMES_FOR_BEST, Math.ceil(sorted.length / 2)))
   const sharper = (a: FrameMeasurement, b: FrameMeasurement) => (a.fwhm ?? 0) - (b.fwhm ?? 0)
   const bright = half([...usable].sort((a, b) => b.starCount - a.starCount || sharper(a, b)))
-  const from = enough ? half(bright.sort(sharper)) : measurements
+  const clearest = enough ? bright[MIN_FRAMES_FOR_BEST - 1].starCount : 0
+  const clear = bright.filter(m => m.starCount >= clearest * CLEAR_STAR_SHARE)
+  const from = enough ? half(clear.sort(sharper)) : measurements
   return {
     of: enough ? 'best frames' : 'median',
     fwhm: median(from.map(m => m.fwhm)),
