@@ -39,6 +39,7 @@ export interface JoinPlanDeps {
   tools: Pick<ToolHub, 'locate'>
   jobs: Pick<JobStore, 'list'>
   workspace: Pick<SirilWorkspace, 'workAreaSpace'>
+  area: Pick<JoinArea, 'missing'>
   /** The mosaic's own folder in the work area. */
   folder: (workspace: WorkspaceRecord) => string
 }
@@ -72,9 +73,10 @@ const within = (folder: string, path: string) => {
 /**
  * Every master of the mosaic as a candidate, but for pictures this app joined, which hold the
  * panels already (MPJ-010). Those are all in the folder the mosaics' own folders share, so one
- * joined before its mosaic was renamed, or on another mosaic, is known too.
+ * joined before its mosaic was renamed, or on another mosaic, is known too. A master the index has
+ * but the disk does not is left out here, so the user sees it before confirming (MPJ-005).
  */
-function candidates(placed: CapturePlacements, files: SkyFile[], folder: string): JoinCandidate[] {
+async function candidates(placed: CapturePlacements, files: SkyFile[], folder: string, area: JoinPlanDeps['area']): Promise<JoinCandidate[]> {
   const byPath = new Map(files.map(f => [f.path, f]))
   const candidate = (c: Capture, panelId: string | null, refused: string | null): JoinCandidate => {
     const file = byPath.get(c.anchorPath)
@@ -82,7 +84,7 @@ function candidates(placed: CapturePlacements, files: SkyFile[], folder: string)
       path: c.anchorPath,
       targetId: c.targetId,
       panelId,
-      refused,
+      refused: refused ?? (gone.has(c.anchorPath) ? 'Its file is missing or cannot be read. Scan the library again if it has moved.' : null),
       filter: file?.filter ?? null,
       field: c.field,
       exposureSec: file?.totalExposureSec ?? file?.exposureSec ?? null,
@@ -92,6 +94,7 @@ function candidates(placed: CapturePlacements, files: SkyFile[], folder: string)
     }
   }
   const own = (c: Capture) => c.kind === 'master' && !within(parentDir(folder).dir, c.anchorPath)
+  const gone = new Set(await area.missing(placed.placed.map(p => p.capture).filter(own).map(c => c.anchorPath)))
   return [
     ...placed.placed.filter(p => own(p.capture)).map(p => candidate(p.capture, p.assignment.panelId, p.assignment.state === 'accepted' ? null : (p.assignment.note ?? 'Its place on the mosaic is not settled yet.'))),
     ...placed.outside.filter(p => own(p.capture)).map(p => candidate(p.capture, null, 'It is outside every panel of this mosaic.')),
@@ -115,7 +118,7 @@ export function makeDescribeJoins(deps: JoinPlanDeps): DescribeJoins {
     if (!placed) return null
     const folder = deps.folder(placed.workspace)
     const [files, tools, all, space] = await Promise.all([deps.solves.files(), deps.tools.locate(), deps.jobs.list(), deps.workspace.workAreaSpace(folder)])
-    const plan: JoinPlan = planJoins(candidates(placed, files, folder), placed.revision.panels.map(p => p.id))
+    const plan: JoinPlan = planJoins(await candidates(placed, files, folder, deps.area), placed.revision.panels.map(p => p.id))
     const jobs = all.filter(j => j.kind === 'join' && j.join?.workspaceId === workspaceId).reverse()
     const siril = tools.find(t => t.id === 'siril')?.path
     const busy = jobs.find(j => ACTIVE.includes(j.state))
@@ -197,8 +200,15 @@ const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${item
 export function makeRunJoinJob(deps: { area: JoinArea; clock: Clock }): RunJoinJob {
   const work = async (job: Job, task: JoinTask, io: SolveJobIO): ReturnType<RunJoinJob> => {
     const { folder } = task
-    const runDir = await deps.area.begin(folder)
     const steps = task.panels.length + 1
+    // The app can close after the picture is published but before the job is marked done (MPJ-012).
+    const before = await deps.area.published(folder, job.id)
+    if (before) {
+      await io.progress(steps, steps, null)
+      io.log(`The picture was already published as ${before.path}.\n`)
+      return { state: 'succeeded', note: `Joined ${listed(before.manifest.panels.map(p => p.panelId))}.`, published: [before.path] }
+    }
+    const runDir = await deps.area.begin(folder)
     const leftOut: LeftOut[] = [...task.leftOut]
     /** The panels saved as images 1, 2, … of the sequence, in that order. */
     const placed: JoinPanel[] = []
@@ -215,19 +225,22 @@ export function makeRunJoinJob(deps: { area: JoinArea; clock: Clock }): RunJoinJ
       io.log(`── Step ${i + 1} of ${steps}: place ${panel.panelId}, ${panel.path}\n`)
       const copy = panelCopyName(panel.path, i)
       const failure = await deps.area.stage(folder, panel.path, copy).then(
-        () => siril(`place-${panel.panelId}.ssf`, placePanelScript(panel, copy, placed.length + 1)),
+        async () => {
+          const reason = await siril(`place-${panel.panelId}.ssf`, placePanelScript(panel, copy, placed.length + 1))
+          return reason === null ? null : `Siril could not place it on the sky: ${reason}`
+        },
         error => `It could not be copied into the work area: ${reasonOf(error)}`
       )
       if (io.cancelled()) return stopped
       if (failure === null) placed.push(panel)
       else {
-        leftOut.push({ path: panel.path, panelId: panel.panelId, why: `Siril could not place it on the sky: ${failure}` })
+        leftOut.push({ path: panel.path, panelId: panel.panelId, why: failure })
         io.log(`${panel.panelId} is left out: ${failure}\n\n`)
       }
     }
     const names = (panels: JoinPanel[]) => listed(panels.map(p => p.panelId))
     const lost = task.panels.filter(p => !placed.includes(p))
-    const without = lost.length > 0 ? ` Siril could not place ${names(lost)}; the job's log says why.` : ''
+    const without = lost.length > 0 ? ` ${names(lost)} could not be used; the job's log says why.` : ''
     if (placed.length < MIN_JOIN_PANELS) return { state: 'failed', note: `Fewer than two panels could be placed on the sky, so nothing was joined.${without}` }
     // With a panel gone, the rest may no longer hang together.
     if (touchingPanels(placed).length < placed.length) return { state: 'failed', note: `Without ${names(lost)} the other panels no longer all overlap, so nothing was joined.${without}` }

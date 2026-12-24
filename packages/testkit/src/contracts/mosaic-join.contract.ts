@@ -85,6 +85,27 @@ export function joinAreaContract(adapterName: string, setup: () => Promise<JoinA
       expect(await h.read(first)).toBe('one')
     })
 
+    it('[NFR-006] [MPJ-005] Given a master that is there and one that is not, When asked, Then only the missing one is named', async () => {
+      const h = await setup()
+      const [here, gone] = [h.join(h.elsewhere, 'here.fit'), h.join(h.elsewhere, 'gone.fit')]
+      await h.write(here, 'pixels')
+      expect(await h.area.missing([here, gone])).toEqual([gone])
+      expect(await h.area.missing([])).toEqual([])
+    })
+
+    it('[NFR-006] [MPJ-012] Given a picture a job published, When asked by job, Then it is found with its record, and another job or a record with no picture gives none', async () => {
+      const h = await setup()
+      expect(await h.area.published(h.folder, 'j1')).toBeNull()
+      const run = await h.area.begin(h.folder)
+      await h.write(h.join(run, 'joined.fit'), 'one')
+      const manifest = (file: string) => ({ ...record(file), job: { id: 'j1' } }) as unknown as JoinManifest
+      const path = await h.area.publish(h.folder, 'joined.fit', 'M_31', manifest)
+      await h.write(`${h.join(h.folder, 'lost.fit')}${MANIFEST_SUFFIX}`, JSON.stringify({ job: { id: 'j2' } }))
+      expect(await h.area.published(h.folder, 'j1')).toEqual({ path, manifest: manifest(path) })
+      expect(await h.area.published(h.folder, 'j2')).toBeNull()
+      expect(await h.area.published(h.folder, 'j3')).toBeNull()
+    })
+
     it('[NFR-006] [MPJ-009] Given no such picture in the run folder, When published, Then it is refused and no record is left', async () => {
       const h = await setup()
       await h.area.begin(h.folder)

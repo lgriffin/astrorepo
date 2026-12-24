@@ -13,11 +13,40 @@ function plain(name: string): string {
 /** ".fit", or ".fit.fz" for a picture Siril compressed. */
 const extensionOf = (name: string) => /\.[^.]+(\.fz)?$/i.exec(name)?.[0] ?? ''
 
+/** Moves a file to a name nothing has. A link fails when the name is taken, where a rename would replace it. */
+async function moveNew(from: string, to: string): Promise<void> {
+  try {
+    await fs.promises.link(from, to)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw error
+    // Some disks (exFAT, some network shares) have no links; the caller has just seen the name is free.
+    return fs.promises.rename(from, to)
+  }
+  // The run folder is emptied next, so a name left there loses nothing.
+  await fs.promises.rm(from, { force: true }).catch(() => undefined)
+}
+
 /** JoinArea on the local disk. Every write lands in the mosaic's own folder of the work area. */
 export class NodeJoinArea implements JoinArea {
+  async missing(paths: string[]): Promise<string[]> {
+    const there = await Promise.all(paths.map(p => fs.promises.access(p, fs.constants.R_OK).then(() => true, () => false)))
+    return paths.filter((_, i) => !there[i])
+  }
+
+  /**
+   * Whether the mosaic's folder is there. Neither it nor the folder all mosaics share may be a link:
+   * emptying the run folder through one would remove a folder outside the work area.
+   */
+  private async own(folder: string): Promise<boolean> {
+    const shared = path.dirname(folder)
+    const root = path.dirname(shared)
+    if (!(await ownFolder(root, path.basename(shared)))) return false
+    return (await ownFolder(root, `${path.basename(shared)}/${path.basename(folder)}`)) !== null
+  }
+
   /** The run folder, which must be a plain folder: a link there could empty or fill one elsewhere. */
   private async run(folder: string): Promise<string> {
-    const dir = await ownFolder(folder, JOIN_RUN_FOLDER)
+    const dir = (await this.own(folder)) ? await ownFolder(folder, JOIN_RUN_FOLDER) : null
     if (!dir) throw new Error(`The join's working folder in ${folder} is missing.`)
     return dir
   }
@@ -44,7 +73,7 @@ export class NodeJoinArea implements JoinArea {
   }
 
   async files(folder: string): Promise<string[]> {
-    const dir = await ownFolder(folder, JOIN_RUN_FOLDER)
+    const dir = (await this.own(folder)) ? await ownFolder(folder, JOIN_RUN_FOLDER) : null
     return dir ? (await fs.promises.readdir(dir)).sort() : []
   }
 
@@ -64,17 +93,28 @@ export class NodeJoinArea implements JoinArea {
         throw error
       }
       try {
-        await fs.promises.rename(from, to)
+        await moveNew(from, to)
       } catch (error) {
         await fs.promises.rm(record, { force: true })
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue
         throw error
       }
       return to
     }
   }
 
+  async published(folder: string, jobId: string): Promise<{ path: string; manifest: JoinManifest } | null> {
+    if (!(await this.own(folder))) return null
+    for (const name of (await fs.promises.readdir(folder)).filter(n => n.endsWith(MANIFEST_SUFFIX)).sort()) {
+      const picture = path.join(folder, name.slice(0, -MANIFEST_SUFFIX.length))
+      const manifest = await fs.promises.readFile(path.join(folder, name), 'utf8').then(text => JSON.parse(text) as JoinManifest).catch(() => null)
+      if (manifest?.job?.id === jobId && (await this.missing([picture])).length === 0) return { path: picture, manifest }
+    }
+    return null
+  }
+
   async clear(folder: string): Promise<void> {
-    const dir = await ownFolder(folder, JOIN_RUN_FOLDER)
+    const dir = (await this.own(folder)) ? await ownFolder(folder, JOIN_RUN_FOLDER) : null
     if (dir) await fs.promises.rm(dir, { recursive: true, force: true })
   }
 }

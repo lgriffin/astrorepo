@@ -382,7 +382,7 @@ export function composeCore(db: Database.Database) {
   const planMosaic = makePlanMosaic(sky)
   const comets = new SqliteCometStore(db, systemClock)
   const workspaces = composeWorkspaces(db, { planMosaic, settings: planningSettings, ephemeris, solves, mosaics, selection: grading, hashes })
-  const describeJoins = makeDescribeJoins({ captures: workspaces.captures, solves, tools, jobs: jobStore, workspace: new NodeSirilWorkspace(db), folder: w => folders.mosaicDir(w) })
+  const describeJoins = makeDescribeJoins({ captures: workspaces.captures, solves, tools, jobs: jobStore, workspace: new NodeSirilWorkspace(db), area: new NodeJoinArea(), folder: w => folders.mosaicDir(w) })
   const library = { store: new SqliteLibraryLayoutStore(db), folders: new NodeLibraryFolders(isAstronomicalName) }
   return {
     /** Which folder holds each part of the library, with a suggestion (specs/044-library-layout). */

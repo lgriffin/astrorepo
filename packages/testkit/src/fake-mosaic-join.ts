@@ -17,6 +17,10 @@ export class InMemoryJoinArea implements JoinArea {
     return dir
   }
 
+  async missing(paths: string[]): Promise<string[]> {
+    return paths.filter(p => !this.texts.has(p))
+  }
+
   async begin(folder: string): Promise<string> {
     await this.clear(folder)
     this.made.add(`${folder}/${JOIN_RUN_FOLDER}`)
@@ -52,6 +56,16 @@ export class InMemoryJoinArea implements JoinArea {
     this.texts.set(to, text)
     this.texts.delete(from)
     return to
+  }
+
+  async published(folder: string, jobId: string): Promise<{ path: string; manifest: JoinManifest } | null> {
+    for (const [file, text] of this.texts) {
+      const path = file.slice(0, -MANIFEST_SUFFIX.length)
+      if (!file.startsWith(`${folder}/`) || !file.endsWith(MANIFEST_SUFFIX) || !this.texts.has(path)) continue
+      const manifest = JSON.parse(text) as JoinManifest
+      if (manifest.job?.id === jobId) return { path, manifest }
+    }
+    return null
   }
 
   async clear(folder: string): Promise<void> {

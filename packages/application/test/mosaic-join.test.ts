@@ -72,7 +72,7 @@ async function rig(options: { siril?: Siril; targetId?: string | null; freeBytes
   const disk = { freeBytes: options.freeBytes === undefined ? 10 ** 12 : options.freeBytes }
   const workspace = { workAreaSpace: async () => ({ ...disk, usedBytes: 0 }) }
   const placing = { workspaces, assignments, solves, mosaics }
-  const describe = makeDescribeJoins({ captures: makePlaceCaptures(placing), solves, tools, jobs, workspace, folder: w => `/work/mosaics/${w.name}-${w.id}` })
+  const describe = makeDescribeJoins({ captures: makePlaceCaptures(placing), solves, tools, jobs, workspace, area, folder: w => `/work/mosaics/${w.name}-${w.id}` })
   const queue = makeQueueJoin({ describe, tools, store: jobs, clock })
   const siril = options.siril ?? works
   const runner = new FakeProcessRunner(run => siril(area.texts.get(run.command.args[3]) ?? '', run, area))
@@ -146,6 +146,16 @@ describe('what a mosaic can be joined into', () => {
     expect(why['/lib/far.fit']).toBe('It is outside every panel of this mosaic.')
     expect(why['/lib/between.fit']).toMatch(/check which panel it belongs to/)
     expect(why['/lib/R1C3.fit']).toBe('Left out: Trailed')
+  })
+
+  it('[MPJ-005] Given a master the library has but the disk does not, When described or queued, Then it is left out as missing before anything is confirmed', async () => {
+    const r = await rig()
+    r.area.texts.delete('/lib/R1C3.fit')
+    const found = (await r.describe('w1'))!
+    expect(found.joins[0].panels.map(p => p.panelId)).toEqual(['R1C1', 'R1C2'])
+    expect(found.leftOut).toEqual([expect.objectContaining({ path: '/lib/R1C3.fit', why: 'Its file is missing or cannot be read. Scan the library again if it has moved.' })])
+    r.area.texts.delete('/lib/R1C2.fit')
+    await expect(r.queue('w1', 'ha|1|2.39', 'now')).rejects.toThrow(/can no longer be joined/)
   })
 
   it('[MPJ-010] Given a picture this app joined, on this mosaic or another, When described, Then it is not offered to be joined again', async () => {
@@ -251,32 +261,51 @@ describe('running a join', () => {
     expect(r.area.texts.has(`${FOLDER}/Test_Ha_r1_3panels.fit`)).toBe(true)
   })
 
+  it('[MPJ-012] Given the app closed after the picture was published, When the join is queued again, Then that picture is its result and no second one is made', async () => {
+    const r = await rig()
+    const first = await r.run()
+    const runs = r.runner.runs.length
+    await r.jobs.update(first.id, { state: 'queued', note: null, progress: null })
+    await r.scheduler.tick()
+    await r.scheduler.idle()
+    const again = (await r.jobs.get(first.id))!
+    expect(again).toMatchObject({ state: 'succeeded', note: 'Joined R1C1, R1C2 and R1C3.', progress: { step: 4, of: 4, published: [`${FOLDER}/Test_Ha_r1_3panels.fit`] } })
+    expect(r.logs.text.get(first.id)).toContain(`The picture was already published as ${FOLDER}/Test_Ha_r1_3panels.fit.`)
+    expect(r.runner.runs).toHaveLength(runs)
+    expect([...r.area.texts.keys()].filter(p => p.startsWith(FOLDER) && p.endsWith('.fit'))).toHaveLength(1)
+  })
+
   it('[MPJ-007] Given a panel at the edge that Siril cannot place, When joined, Then it is not in the picture, the rest are, and the job and record name it', async () => {
     const r = await rig({ siril: failing('place-R1C1') })
     const job = await r.run()
-    expect(job).toMatchObject({ state: 'succeeded', note: "Joined R1C2 and R1C3. Siril could not place R1C1; the job's log says why." })
+    expect(job).toMatchObject({ state: 'succeeded', note: "Joined R1C2 and R1C3. R1C1 could not be used; the job's log says why." })
     const record = JSON.parse(r.area.texts.get(`${job.progress!.published![0]}${MANIFEST_SUFFIX}`)!)
     expect(record.panels.map((p: { panelId: string }) => p.panelId)).toEqual(['R1C2', 'R1C3'])
     expect(record.leftOut).toEqual([{ path: '/lib/R1C1.fit', panelId: 'R1C1', why: 'Siril could not place it on the sky: Siril stopped with exit code 1' }])
     // The panels that were placed are numbered without a gap.
-    expect(r.logs.text.get(job.id)).toContain('R1C1 is left out: Siril stopped with exit code 1')
+    expect(r.logs.text.get(job.id)).toContain('R1C1 is left out: Siril could not place it on the sky: Siril stopped with exit code 1')
   })
 
   it('[MPJ-007] Given a panel in the middle, or all but one, that Siril cannot place, When joined, Then the job fails and nothing is published', async () => {
     const middle = await rig({ siril: failing('place-R1C2', null) })
     const job = await middle.run()
-    expect(job).toMatchObject({ state: 'failed', note: "Without R1C2 the other panels no longer all overlap, so nothing was joined. Siril could not place R1C2; the job's log says why." })
+    expect(job).toMatchObject({ state: 'failed', note: "Without R1C2 the other panels no longer all overlap, so nothing was joined. R1C2 could not be used; the job's log says why." })
     expect(middle.logs.text.get(job.id)).toContain('siril-cli was killed.')
     expect([...middle.area.texts.keys()].filter(p => p.startsWith(FOLDER))).toEqual([])
     const one = await rig({ siril: (s, run, area) => (run.command.args[3].includes('R1C3') ? works(s, run, area) : failing('place-')(s, run, area)) })
-    expect((await one.run()).note).toBe("Fewer than two panels could be placed on the sky, so nothing was joined. Siril could not place R1C1 and R1C2; the job's log says why.")
+    expect((await one.run()).note).toBe("Fewer than two panels could be placed on the sky, so nothing was joined. R1C1 and R1C2 could not be used; the job's log says why.")
   })
 
   it('[MPJ-007] Given a master gone since it was queued, When joined, Then that panel is left out as missing and the rest go on', async () => {
     const r = await rig()
+    const { id } = await r.queue('w1', 'ha|1|2.39', 'now')
     r.area.texts.delete('/lib/R1C3.fit')
-    const job = await r.run()
-    expect(job.note).toMatch(/^Joined R1C1 and R1C2\./)
+    await r.scheduler.tick()
+    await r.scheduler.idle()
+    const job = (await r.jobs.get(id))!
+    expect(job.note).toBe("Joined R1C1 and R1C2. R1C3 could not be used; the job's log says why.")
+    const record = JSON.parse(r.area.texts.get(`${job.progress!.published![0]}${MANIFEST_SUFFIX}`)!)
+    expect(record.leftOut[0].why).toMatch(/^It could not be copied into the work area: ENOENT/)
     expect(r.logs.text.get(job.id)).toContain('It could not be copied into the work area: ENOENT')
     expect(r.runner.runs).toHaveLength(3)
   })

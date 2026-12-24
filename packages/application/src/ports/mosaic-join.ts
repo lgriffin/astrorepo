@@ -6,6 +6,8 @@ import type { JoinManifest } from '@astro/domain'
  * a run folder inside it, which is emptied before and after. Masters are only ever read.
  */
 export interface JoinArea {
+  /** Those of these masters that are not there, or cannot be read, now. */
+  missing(paths: string[]): Promise<string[]>
   /** Makes the run folder, empty, and returns its path. */
   begin(folder: string): Promise<string>
   /** Puts a master in the run folder under a plain name, as a link or a copy. */
@@ -20,6 +22,8 @@ export interface JoinArea {
    * free name. Returns the picture's path.
    */
   publish(folder: string, file: string, name: string, manifest: (file: string) => JoinManifest): Promise<string>
+  /** The picture a job already published here, by the job its record names; null when there is none. */
+  published(folder: string, jobId: string): Promise<{ path: string; manifest: JoinManifest } | null>
   /** Removes the run folder and what is in it. */
   clear(folder: string): Promise<void>
 }

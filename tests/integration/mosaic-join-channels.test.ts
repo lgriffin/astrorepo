@@ -37,7 +37,9 @@ describe('Joining a mosaic over the real database (specs/051-mosaic-join)', () =
     const scan = seedFitsScan(sqlite)
     const solves = new SqliteSolveStore(sqlite)
     for (const p of layoutGrid(grid).slice(0, 2)) {
-      const file = `/m/${p.id}.fit`
+      const file = path.join(work, 'library', `${p.id}.fit`)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, 'pixels')
       const fileId = seedFitsFile(sqlite, scan, { filePath: file, targetId: 'm31', isStacked: true, exposureSec: 10, ncombine: 360, filter: 'Ha' })
       sqlite.prepare('UPDATE fits_files SET naxis1 = 1080, naxis2 = 1920, total_exposure = 3600 WHERE id = ?').run(fileId)
       await solves.save({ path: file, field: solvedField(p.centre.raDeg, p.centre.decDeg), source: 'astap', solvedAt: new Date(), error: null })
