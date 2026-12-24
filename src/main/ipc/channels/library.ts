@@ -5,12 +5,14 @@ import { clock, composeCore } from '../../composition'
 import { toLibraryLayoutView } from '../../adapters/library-layout-presenter'
 import { toSirilPlanView } from '../../adapters/siril-plan-presenter'
 import { toJobsView } from '../../adapters/job-presenter'
+import { toOvernightForecastView, toOvernightPlanView, toOvernightQueueResult, toOvernightReportView } from '../../adapters/overnight-presenter'
+import { latestBatch } from '@astro/domain'
 import { archiveResultMessage, toArchivePreviewView } from '../../adapters/archive-presenter'
 import { ArchiveRefusedError, ArchiveRemovalError } from '@astro/application'
-import { jobs, kickJobs } from '../../jobs-host'
+import { jobs, kickJobs, windowJobsRun } from '../../jobs-host'
 import type { Desktop } from '../../transport/desktop'
 import { validated, type Handle } from './validated'
-import { refusable, targetRawPath, cometPlan, archiveRequest, folders, core, sirilWorkDir, readOnlyDirs } from './shared'
+import { overnight, refusable, targetRawPath, cometPlan, archiveRequest, folders, core, sirilWorkDir, readOnlyDirs } from './shared'
 
 /** The home library scan, stacking, Siril runs, jobs, comets and archiving. */
 export function registerLibraryChannels(handle: Handle, desktop: Desktop): void {
@@ -61,6 +63,27 @@ export function registerLibraryChannels(handle: Handle, desktop: Desktop): void 
       timing: args.timing,
       filter: args.filter
     }))
+  }))
+
+  handle('overnight:plan', validated('overnight:plan', async () => {
+    const plan = await overnight().plan()
+    return toOvernightPlanView(plan, clock.now(), windowJobsRun())
+  }))
+
+  // The sizes come from the plan the page holds and only predict; queueing works every run out again.
+  handle('overnight:forecast', validated('overnight:forecast', async args =>
+    toOvernightForecastView(await overnight().forecast(args.runs.map(r => ({ key: r.key, neededBytes: r.needed_bytes }))), clock.now(), windowJobsRun())))
+
+  handle('overnight:queue', validated('overnight:queue', async args => {
+    const result = await overnight().queue(args.runs.map(r => ({ targetId: r.target_id, filter: r.filter, script: r.script })), args.timing)
+    kickJobs()
+    const names = new Map(await Promise.all(result.refused.map(async r => [r.request.targetId, await core().targetName(r.request.targetId)] as const)))
+    return toOvernightQueueResult(result, id => names.get(id) ?? id)
+  }))
+
+  handle('overnight:report', validated('overnight:report', async () => {
+    const report = latestBatch(await jobs().list())
+    return report ? toOvernightReportView(report, clock.now()) : null
   }))
 
   handle('comet:plan', validated('comet:plan', args => cometPlan(args.target_id, false)))

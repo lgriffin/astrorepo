@@ -76,6 +76,14 @@ export function jobStoreContract(adapterName: string, make: () => JobStore): voi
       expect((await store.update(job.id, { progress: null })).progress).toBeNull()
     })
 
+    it('[OVN-005] Given jobs queued as one overnight batch, When added, Then each comes back with its batch and a job queued alone has none', async () => {
+      const store = make()
+      const job = await store.add(newJob({ batch: '2026-09-30T20:00:00.000Z' }), new Date('2026-09-30T20:00:00Z'))
+      expect((await store.get(job.id))?.batch).toBe('2026-09-30T20:00:00.000Z')
+      expect((await store.update(job.id, { state: 'running' })).batch).toBe('2026-09-30T20:00:00.000Z')
+      expect((await store.add(newJob(), new Date('2026-09-30T20:00:00Z'))).batch ?? null).toBeNull()
+    })
+
     it('[MPJ-004] Given a mosaic join, When added, Then the masters it joins and where its picture goes come back with it', async () => {
       const store = make()
       const panel = (panelId: string, raDeg: number) => ({ panelId, path: `D:/m/${panelId}.fit`, targetId: 'm31', field: { raDeg, decDeg: 41, rotationDeg: 0, scaleArcsec: 2.39, widthPx: 1080, heightPx: 1920 }, exposureSec: null, frames: 40, sizeBytes: 1000 })

@@ -109,6 +109,8 @@ export class JobStateError extends Error {
 /** The most of one output line kept while it is unfinished (live progress, SyQon's output path). */
 const LINE_LIMIT = 4096
 
+const NO_RESULT = 'Siril finished, but no result file appeared in the work folder.'
+
 /**
  * The job runner: one job at a time, started by `tick` when scheduleJobs allows. A stack job lays
  * its frames out first; each job's output goes to its log; the exit code decides success.
@@ -263,6 +265,10 @@ export function makeJobScheduler(deps: JobSchedulerDeps): JobScheduler {
     const live = job.kind === 'syqon' ? liveProgress(job) : null
     // SyQon prints the path it wrote as its last stdout line; only a short tail is kept for it.
     let stdout = ''
+    // A stack run whole keeps no manifest, but whether it left a stack is still checked (OVN-008).
+    const results = job.kind === 'stack' && job.prepare ? deps.workspace.stackResults : undefined
+    const before = results ? await results(job.prepare?.workDir ?? command.cwd) : []
+    if (await stopsHere(job, entry, { prepare: job.prepare !== null })) return
     entry.process = deps.runner.run(command, (text, stream) => {
       deps.logs.append(job.id, text)
       if (stream === 'stdout' && job.kind === 'syqon') stdout = (stdout + text).slice(-LINE_LIMIT)
@@ -277,7 +283,10 @@ export function makeJobScheduler(deps: JobSchedulerDeps): JobScheduler {
     if (verdict.outcome === 'succeeded') {
       const wrote = job.kind === 'syqon' ? stdout.trim().split(/\r?\n/).pop() : undefined
       if (wrote) deps.logs.append(job.id, `\nWrote ${wrote}.\n`)
-      await finish(job.id, 'succeeded', result.exitCode, null)
+      const made = results ? newResults(before, await results(job.prepare?.workDir ?? command.cwd)) : null
+      for (const r of made ?? []) deps.logs.append(job.id, `\nLeft ${r.path}.\n`)
+      if (made?.length === 0) await deps.store.update(job.id, { progress: { step: 1, of: 1, key: 'whole', label: null, published: [] } })
+      await finish(job.id, 'succeeded', result.exitCode, made?.length === 0 ? NO_RESULT : null)
     } else if (verdict.outcome === 'cancelled') await finish(job.id, 'cancelled', result.exitCode, verdict.message)
     else {
       // The runner's own reason when the program never gave a code (it could not start, or was killed).
@@ -399,7 +408,7 @@ export function makeJobScheduler(deps: JobSchedulerDeps): JobScheduler {
       await finish(job.id, 'failed', 0, await setAside(`Siril finished, but publishing the result failed: ${reason.replace(/\.?$/, '.')}`))
       return
     }
-    await finish(job.id, 'succeeded', 0, published.length === 0 ? 'Siril finished, but no result file appeared in the work folder.' : null)
+    await finish(job.id, 'succeeded', 0, published.length === 0 ? NO_RESULT : null)
   }
 
   /**

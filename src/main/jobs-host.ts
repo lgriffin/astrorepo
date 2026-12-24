@@ -1,5 +1,6 @@
 import path from 'path'
-import type { JobScheduler } from '@astro/application'
+import type { JobScheduler, JobsSnapshot } from '@astro/application'
+import { awakeForBatch } from '@astro/domain'
 import { composeJobs } from './composition'
 import { getSqlite } from './db/connection'
 
@@ -27,6 +28,8 @@ let environment: JobsHostEnvironment | null = null
 let blocker: number | null = null
 let ticking = false
 let again = false
+/** A batch is waiting for the coming run window, which a sleeping PC would miss (OVN-009). */
+let batchWaits = false
 
 /** Checks the queue now; a check already under way runs once more when it ends. */
 export function kickJobs(): void {
@@ -38,7 +41,13 @@ export function kickJobs(): void {
   ticking = true
   scheduler
     .tick()
-    .catch(error => console.error('Job runner check failed', error))
+    .then(noteBatch)
+    .catch(error => {
+      console.error('Job runner check failed', error)
+      // Whether a batch still waits is unknown, so the PC is not held awake on an old answer.
+      batchWaits = false
+      holdAwake()
+    })
     .finally(() => {
       ticking = false
       if (again) {
@@ -48,10 +57,19 @@ export function kickJobs(): void {
     })
 }
 
-/** Keeps the PC from sleeping while a job runs, and lets it sleep again after. */
+/** Whether the run window may start jobs here: not on the headless server (PI-013). */
+export const windowJobsRun = (): boolean => environment?.windowJobs !== false
+
+/** After each check: hold the PC awake for a waiting batch, or stop once none waits. */
+function noteBatch(snap: JobsSnapshot): void {
+  batchWaits = windowJobsRun() && awakeForBatch(snap.jobs, new Date(), snap.settings)
+  holdAwake()
+}
+
+/** Keeps the PC from sleeping while a job runs or a batch waits for tonight, and lets it sleep again after. */
 function holdAwake(): void {
   if (!environment) return
-  const busy = scheduler?.busy() ?? false
+  const busy = batchWaits || (scheduler?.busy() ?? false)
   if (busy && blocker === null) blocker = environment.preventSleep()
   if (!busy && blocker !== null) {
     environment.allowSleep(blocker)

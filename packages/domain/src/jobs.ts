@@ -51,11 +51,13 @@ export interface Job {
   progress: StepProgress | null
   /** A plate solve job: the files it solves and with what (specs/024-sky-geometry). */
   solve?: SolveTask | null
+  /** The overnight batch it was queued with (specs/048-overnight-batch); null for a job queued on its own. */
+  batch?: string | null
   /** A join: the masters it joins and where the picture goes (specs/051-mosaic-join). */
   join?: JoinTask | null
 }
 
-export type NewJob = Pick<Job, 'kind' | 'targetId' | 'title' | 'timing' | 'command' | 'prepare' | 'spaceDir' | 'neededBytes' | 'solve' | 'join'>
+export type NewJob = Pick<Job, 'kind' | 'targetId' | 'title' | 'timing' | 'command' | 'prepare' | 'spaceDir' | 'neededBytes' | 'solve' | 'join' | 'batch'>
 
 // ── Settings ────────────────────────────────────────────────────────────
 

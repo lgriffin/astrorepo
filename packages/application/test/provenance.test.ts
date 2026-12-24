@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { makeJobScheduler, makeTargetHolds, type PrepareSirilWorkspace, type SirilWorkspaceResult } from '@astro/application'
 import type { ResultFile, SirilPlacement } from '@astro/domain'
+import { runOutcome } from '@astro/domain'
 import { FakeMachine, FakeProcessRunner, FixedClock, FixedJobSettings, InMemoryJobLogs, InMemoryJobStore, InMemoryRunArea } from '@astro/testkit'
 
 const GB = 1024 ** 3
@@ -294,10 +295,26 @@ describe('stacks run step by step', () => {
     t.world.area.texts.clear()
     const job = await t.add()
     await t.s.tick()
+    await flush()
+    t.world.results.push({ path: '/work/result_30s.fit', sizeBytes: 5, modifiedAt: new Date(2026, 8, 30, 2, 40) })
     await t.step(0)
     await t.s.idle()
     expect(t.runner.runs.map(r => r.command.args)).toEqual([['-d', '/work', '-s', SCRIPT]])
-    expect(await t.world.store.get(job.id)).toMatchObject({ state: 'succeeded', progress: null })
+    expect(await t.world.store.get(job.id)).toMatchObject({ state: 'succeeded', progress: null, note: null })
+    expect(await t.s.log(job.id)).toContain('Left /work/result_30s.fit.')
+  })
+
+  it('[OVN-008] Given a script run whole over an older stack, When Siril ends well but leaves no new one, Then the run is not a success', async () => {
+    const t = harness()
+    t.world.area.texts.clear()
+    t.world.results.push({ path: '/work/old.fit', sizeBytes: 5, modifiedAt: new Date(2026, 8, 1) })
+    const job = await t.add()
+    await t.s.tick()
+    await t.step(0)
+    await t.s.idle()
+    const done = await t.world.store.get(job.id)
+    expect(done?.note).toBe('Siril finished, but no result file appeared in the work folder.')
+    expect(done && runOutcome(done)).toBe('no-result')
   })
 
   it('[PRV-001] Given every step succeeds but Siril saved no result, When the stack ends, Then it says so', async () => {

@@ -41,6 +41,9 @@ import {
   makePrepareSirilWorkspace,
   makeQueuePostProcess,
   makeQueueStack,
+  makeOvernightBatch,
+  makeOneAtATime,
+  type StackPlaces,
   makeQueueSyqon,
   makeReportHiddenData,
   makeDescribeTargetGeometry,
@@ -214,6 +217,9 @@ export function composeFolders(db: Database.Database): AppFolders {
 /** One measurer for the app, so every request shares its worker thread. */
 let frameMeasurer = new NodeFrameMeasurer()
 
+/** One per app: the core is composed afresh for each request, and batches queue one after another. */
+const batchQueueing = makeOneAtATime()
+
 /** Targets an archive is working on, shared by every composition so the job runner waits for it (ARC-008). */
 export const targetHolds = makeTargetHolds()
 
@@ -379,6 +385,7 @@ export function composeCore(db: Database.Database) {
     serviceSource: address => weatherCache(new WeatherServiceSource(address))
   })
   const folders = composeFolders(db)
+  const queueStack = makeQueueStack({ estimate: estimateSirilRun, tools, stacks, store: jobStore, clock: systemClock })
   const planMosaic = makePlanMosaic(sky)
   const comets = new SqliteCometStore(db, systemClock)
   const workspaces = composeWorkspaces(db, { planMosaic, settings: planningSettings, ephemeris, solves, mosaics, selection: grading, hashes })
@@ -440,7 +447,26 @@ export function composeCore(db: Database.Database) {
     planPostProcessing,
     planSyqon,
     windows: tools.windows,
-    queueStack: makeQueueStack({ estimate: estimateSirilRun, tools, stacks, store: jobStore, clock: systemClock }),
+    targetName: async (id: string) => (await stacks.describeTarget(id))?.name ?? null,
+    queueStack,
+    /**
+     * The overnight batch (specs/048-overnight-batch): every target ready to stack, picked and queued
+     * together. `places` gives a target's raw and Siril work folders, as its own page has them.
+     */
+    overnight: (places: StackPlaces) =>
+      makeOvernightBatch({
+        suggestions: listStackingSuggestions,
+        frames,
+        estimate: estimateSirilRun,
+        queueStack,
+        places,
+        workspace: new NodeSirilWorkspace(db),
+        workArea: () => folders.workArea(),
+        store: jobStore,
+        settings: new SqliteJobSettings(db),
+        clock: systemClock,
+        oneAtATime: batchQueueing
+      }),
     queuePostProcess: makeQueuePostProcess({ plan: planPostProcessing, tools, store: jobStore, clock: systemClock }),
     /**
      * The experiment lab (specs/040-experiment-lab): variants of one stack, run by the job runner.

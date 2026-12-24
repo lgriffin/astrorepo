@@ -54,7 +54,8 @@ describe('NodeJoinArea', () => {
       fs.symlinkSync(elsewhere, path.join(work, linked), 'dir')
       const area = new NodeJoinArea()
       const folder = path.join(work, 'mosaics', 'm31')
-      for (const act of [area.begin(folder), area.clear(folder), area.files(folder), area.published(folder, 'j1')]) await expect(act).rejects.toThrow(/links to a folder outside the work area/)
+      // Started one at a time: a rejection nobody awaits yet is an unhandled one, which fails the whole test run.
+      for (const act of [() => area.begin(folder), () => area.clear(folder), () => area.files(folder), () => area.published(folder, 'j1')]) await expect(act()).rejects.toThrow(/links to a folder outside the work area/)
       expect(fs.readdirSync(run)).toEqual(['precious.fit'])
     }
   })

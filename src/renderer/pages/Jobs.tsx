@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { PageContainer } from '../components/common/PageContainer'
 import { invoke } from '../hooks/useIPC'
 import type { JobsView, JobView } from '@shared/types'
 import { settingsLink, targetLink } from '@shared/navigation'
+import { plansTonight } from '@shared/overnight'
 import { Card, EmptyState, LinkButton } from '../components/common/Card'
+import { JobLog } from '../components/jobs/JobLog'
+import { OvernightPlanner } from '../components/jobs/OvernightPlanner'
+import { OvernightReport } from '../components/jobs/OvernightReport'
 
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '')
 
@@ -19,10 +23,12 @@ const STATE_COLOUR: Record<JobView['state'], string> = {
 /** The job queue (specs/016-job-runner): what waits for the run window, what runs, and what ran. */
 export function Jobs(): React.ReactElement {
   const navigate = useNavigate()
+  const { search } = useLocation()
   const [view, setView] = useState<JobsView | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [logFor, setLogFor] = useState<string | null>(null)
-  const [log, setLog] = useState('')
+  // Counts batches queued here, so the report below reads itself again at once.
+  const [batches, setBatches] = useState(0)
 
   const load = (): void => {
     invoke<JobsView>('jobs:list').then(setView).catch(() => setView(null))
@@ -32,21 +38,6 @@ export function Jobs(): React.ReactElement {
     const timer = setInterval(load, 5000)
     return () => clearInterval(timer)
   }, [])
-
-  const running = view?.running?.id ?? null
-  useEffect(() => {
-    if (!logFor) return
-    let current = true
-    const read = (): void => {
-      invoke<{ text: string }>('jobs:log', { job_id: logFor }).then(r => current && setLog(r.text)).catch(() => current && setLog(''))
-    }
-    read()
-    const timer = logFor === running ? setInterval(read, 3000) : null
-    return () => {
-      current = false
-      if (timer) clearInterval(timer)
-    }
-  }, [logFor, running])
 
   async function act(channel: 'jobs:cancel' | 'jobs:run-now', job: JobView): Promise<void> {
     const r = await invoke<{ ok: boolean; error?: string }>(channel, { job_id: job.id })
@@ -97,7 +88,7 @@ export function Jobs(): React.ReactElement {
       {logFor === job.id && (
         <div className="mt-2">
           <p className="text-xs font-mono text-astro-muted break-all">{job.command}</p>
-          <pre className="mt-1 max-h-80 overflow-auto bg-astro-bg border border-astro-border rounded p-2 text-xs text-astro-text whitespace-pre-wrap">{log || 'No output yet.'}</pre>
+          <JobLog jobId={job.id} live={job.state === 'running'} />
         </div>
       )}
     </div>
@@ -112,6 +103,8 @@ export function Jobs(): React.ReactElement {
           {message && <p className="text-xs text-astro-danger mt-2">{message}</p>}
         </Card>
 
+        <OvernightPlanner startOpen={plansTonight(search)} onQueued={() => { setBatches(n => n + 1); load() }} />
+
         <Card title="Running">{view?.running ? row(view.running) : <EmptyState>Nothing is running.</EmptyState>}</Card>
 
         <Card title="Queued">
@@ -119,10 +112,12 @@ export function Jobs(): React.ReactElement {
             view.queue.map(row)
           ) : (
             <EmptyState action={<LinkButton onClick={() => navigate('/targets')}>Open Targets</LinkButton>}>
-              Nothing is queued. Queue a stack or post-processing run from a target's page.
+              Nothing is queued. Plan tonight's run above, or queue a stack or post-processing run from a target's page.
             </EmptyState>
           )}
         </Card>
+
+        <OvernightReport refresh={batches} />
 
         {view && view.history.length > 0 && <Card title="Finished">{view.history.map(row)}</Card>}
       </div>

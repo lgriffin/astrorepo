@@ -12,6 +12,11 @@ Each entry links its spec, where the EARS requirements live, and its pull reques
 ## [Unreleased]
 
 ### Added
+- **Overnight batch** (spec 048): **Plan tonight's run** on Jobs lists every target ready to
+  stack with its script, space and predicted start, ticks what the disk has room for together, and
+  queues the ticked stacks in one go. **Last overnight run**, on Jobs and on Home, says which
+  stacks succeeded, which failed and why, with each one's log and a Copy log button. The PC is kept
+  from going to sleep by itself while a batch waits for the coming run window.
 - **Join a mosaic's panels** (spec 051): a mosaic's page lists the picture each filter's masters can
   make and queues Siril to join them, with their skies matched where they overlap. The picture is saved
   in the work area with a record of what went in. Needs Siril 1.4; tried in Siril on made-up panels, not yet on real ones.
