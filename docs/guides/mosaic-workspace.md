@@ -145,7 +145,12 @@ The picture is saved in the work area, under `mosaics`, still linear and ready t
 beside it (`.astrorepo.json`) names every master that went in. A new join never replaces an earlier
 picture, and your masters are only read. Cropping the ragged edge is left to you.
 
-Not yet checked: a join in a real Siril. If the first one fails, its log in Jobs says which step.
+A panel with far fewer frames than its neighbours is noisier, and Siril then judges its brightness
+less well, so a faint step can show along that edge. More frames on that panel is the cure.
+
+Checked in Siril 1.4.0 (release candidate 2) on Linux with four made-up, already solved panels: the
+stars lined up to within about 0.15 of a pixel. Not yet checked: real masters, Siril's own plate solving of a
+master, and Windows. If a join fails, its log in Jobs says which step.
 
 ## Coming next
 

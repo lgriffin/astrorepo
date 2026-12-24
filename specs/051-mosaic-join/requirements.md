@@ -33,7 +33,10 @@ deep, but nothing put the panels' masters together.
 
 ## Not yet checked
 
-No join has been run in a real Siril: the commands were checked against the source of Siril 1.4.0.
+One join was run end to end in Siril 1.4.0 (release candidate 2, Linux) on four made-up, already solved
+masters; the rest of the commands were checked against the source of Siril 1.4.0. Real masters, solving a
+master inside the join, and Windows are untested. `-norm=addscale` was compared with `-norm=add` there:
+on clean masters it left steps of about 1% of the glow, against up to 17% when brightness scales differ.
 
 ## Requirements
 

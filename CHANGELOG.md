@@ -14,7 +14,7 @@ Each entry links its spec, where the EARS requirements live, and its pull reques
 ### Added
 - **Join a mosaic's panels** (spec 051): a mosaic's page lists the picture each filter's masters can
   make and queues Siril to join them, with their skies matched where they overlap. The picture is saved
-  in the work area with a record of what went in. Needs Siril 1.4; not yet run in a real Siril.
+  in the work area with a record of what went in. Needs Siril 1.4; tried in Siril on made-up panels, not yet on real ones.
 - **Your horizon** (spec 050): Settings, Your site takes a lowest altitude and a skyline of your roofs
   and trees, drawn, typed or read from a `.hrz` horizon file, and exports one. Every plan keeps to it
   in place of 30° all round.
