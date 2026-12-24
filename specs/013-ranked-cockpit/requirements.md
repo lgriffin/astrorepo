@@ -6,7 +6,7 @@ stack (spec 009 and 010), in the order it is worth doing.
 
 ## What this slice delivers
 
-- Tonight's targets appear as **shoot tonight** actions, each saying how long it is up above 30°,
+- Tonight's targets appear as **shoot tonight** actions, each saying how long it is up above your horizon,
   how close the moon comes, how many days its season has left when it is closing, and how far it
   is from its integration goal.
 - The list is ranked: captures whose season is closing first (soonest first), then tonight's other
@@ -36,6 +36,6 @@ stack (spec 009 and 010), in the order it is worth doing.
 | ID | Pattern | Requirement |
 |----|---------|-------------|
 | DSC-007 | Ubiquitous | The system shall rank next actions with captures whose season is closing first, soonest first, then tonight's other captures, most usable hours first, then stacking suggestions, most unprocessed integration first. |
-| DSC-016 | Ubiquitous | The system shall state for each capture action its usable hours above 30° tonight, how close the moon comes, the days left in its season when it is closing, and the integration still short of its goals, counted per filter. |
+| DSC-016 | Ubiquitous | The system shall state for each capture action its usable hours above the user's horizon tonight, how close the moon comes, the days left in its season when it is closing, and the integration still short of its goals, counted per filter. |
 | DSC-017 | Unwanted | If no site is set or the forward plan cannot be made, then the system shall still list the stacking suggestions, in their own order, and record the planning failure when there is one. |
 | DSC-018 | Ubiquitous | The system shall show calibration, integration-goal and quality checks in a section of their own beside next actions. |

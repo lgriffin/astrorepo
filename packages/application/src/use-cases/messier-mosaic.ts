@@ -14,6 +14,7 @@ import {
   peakMoonIllumination,
   seasonClosing,
   totalSec,
+  upTimes,
   usableHours,
   usableSubs,
   type MessierGap,
@@ -126,7 +127,8 @@ export function makeMessierMosaic(deps: MessierMosaicDeps, policy: PlanningPolic
     const framesOf = new Map(frames.map(f => [f.targetId, f]))
     if (!site) return { night: null, siteSet: false, rows: objects.map(object => ({ object, frames: framesOf.get(object.targetId), outlook: null, months: [] })) }
     const sky = await skies(site, full)
-    const key = `${sky.siteKey}|${sky.night}|${full}|${sky.hasNarrowbandFilter}`
+    // A skyline drawn since changes what is up, though not the sky itself.
+    const key = `${sky.siteKey}|${sky.night}|${full}|${sky.hasNarrowbandFilter}|${JSON.stringify(site.horizon ?? null)}`
     if (outlooks?.key !== key) outlooks = { key, byObject: new Map() }
     const byObject = outlooks.byObject
     const rows = objects.map(object => {
@@ -173,9 +175,11 @@ export function makeMessierMosaic(deps: MessierMosaicDeps, policy: PlanningPolic
       const s = sky.byNight.get(n) ?? null
       return s ? usableHours(s, site, position, policy) : 0
     }
+    const times = sky.tonight ? upTimes(sky.tonight, site, position, policy) : null
     const tonight = sky.tonight
       ? {
-          hours: usableHours(sky.tonight, site, position, policy),
+          hours: times?.hours ?? 0,
+          ...(times ? { times } : {}),
           moonSeparationDeg: closestMoonDeg(sky.tonight, site, position, policy),
           moonBlocks: moonRulesOut(sky.brightMoon, object.objectType, sky)
         }

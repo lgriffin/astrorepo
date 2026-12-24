@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { COMPANION_SCREENS, LIBRARY_ROLES, PALETTE_IDS, REFERENCE_SITES, isCalendarDate, type LibraryRole } from '@astro/domain'
+import { COMPANION_SCREENS, LIBRARY_ROLES, MAX_SKYLINE_POINTS, PALETTE_IDS, REFERENCE_SITES, isCalendarDate, type LibraryRole } from '@astro/domain'
 import { GALLERY_VIEW_WIDTH } from '@shared/gallery'
 import { HEADER_LINES_MAX, HEADER_VALUE_MAX } from '@shared/learning'
 
@@ -385,7 +385,12 @@ export const schemas = {
   'equipment:calculate-image-scale': z.object({ telescope_id: id, camera_id: id }),
 
   'sky:altitude-curve': z.object({ target_id: id, date: z.string(), lat: z.number(), lon: z.number(), elevation: z.number().optional() }),
-  'sky:best-tonight': z.object({ lat: z.number(), lon: z.number(), elevation: z.number().optional() }),
+  'sky:up-tonight': z.object({ night: calendarDate.optional() }).optional(),
+  'horizon:save': z.object({
+    lowest_altitude_deg: z.number().finite(),
+    skyline: z.array(z.object({ bearing_deg: z.number().finite(), altitude_deg: z.number().finite() })).max(MAX_SKYLINE_POINTS)
+  }),
+  'horizon:read-file': z.object({ text: z.string().max(200_000) }),
   'sky:moon-info': z.object({ date: z.string() }),
   'sky:twilight': z.object({ date: z.string(), lat: z.number(), lon: z.number(), elevation: z.number().optional() }),
   'sky:target-visibility': z.object({ target_id: id, lat: z.number(), lon: z.number(), elevation: z.number().optional() }),

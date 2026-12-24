@@ -189,8 +189,8 @@ export function toMosaicPlanView(r: MosaicPlanResult): MosaicPlanView {
           ranges,
           summary:
             clear === 0
-              ? `No night in the next ${r.nights.length} keeps every panel above 30° for an hour in darkness.`
-              : `Every panel is above 30° for at least an hour in darkness on ${plural(clear, 'night')} of the next ${r.nights.length}.`
+              ? `No night in the next ${r.nights.length} keeps every panel above your horizon for an hour in darkness.`
+              : `Every panel is above your horizon for at least an hour in darkness on ${plural(clear, 'night')} of the next ${r.nights.length}.`
         }
       : null
   }

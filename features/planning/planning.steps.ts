@@ -40,13 +40,13 @@ export const planningSteps = defineSteps(() => new Planner(), ({ Given, When, Th
         goalSec: row['goal hours'] ? Number(row['goal hours']) * 3600 : null
       })
       w.frames.add(t)
-      w.positions.add({ targetId: t.targetId, raHours: Number(row['RA hours']), decDeg: Number(row.Dec), objectType: row.type })
+      w.positions.add({ targetId: t.targetId, targetName: t.targetId, raHours: Number(row['RA hours']), decDeg: Number(row.Dec), objectType: row.type })
     }
   })
   Given('{target} is already past its {int} hour goal', (w, name: string, hours: number) => {
     const t = target(name, { subs: subs(hours * 12 + 1, 300, '2026-09-10T21:00:00Z'), goalSec: hours * 3600 })
     w.frames.add(t)
-    w.positions.add({ targetId: t.targetId, raHours: 3.79, decDeg: 24.12, objectType: 'open_cluster' })
+    w.positions.add({ targetId: t.targetId, targetName: t.targetId, raHours: 3.79, decDeg: 24.12, objectType: 'open_cluster' })
   })
   Given('the new moons fall at {string}, {string} and {string}', (w, ...instants: string[]) => { w.ephemeris.setNewMoons(instants) })
   Given('it is {int}:{int} UTC on {int} {word} {int}', (w, h: number, m: number, day: number, month: string, year: number) => {

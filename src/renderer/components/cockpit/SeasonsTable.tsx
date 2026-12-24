@@ -45,7 +45,7 @@ export function SeasonsTable({ plan }: { plan: Extract<ForwardPlanView, { status
                 <td
                   key={m.month}
                   className={`text-center rounded px-1 py-0.5 ${shade(m.hoursPerNight)} ${m.month === s.bestMonth ? 'ring-1 ring-astro-accent' : ''}`}
-                  title={`${m.hoursPerNight} h a night above 30°`}
+                  title={`${m.hoursPerNight} h a night above your horizon`}
                 >
                   {m.hoursPerNight > 0 ? m.hoursPerNight.toFixed(1) : '–'}
                 </td>
@@ -55,7 +55,7 @@ export function SeasonsTable({ plan }: { plan: Extract<ForwardPlanView, { status
         </tbody>
       </table>
       <p className="text-xs text-astro-muted mt-2">
-        Average dark hours a night above 30° from your site, sampled weekly. The outlined month is each target's best.
+        Average dark hours a night above your horizon, sampled weekly. The outlined month is each target's best.
       </p>
     </div>
   )

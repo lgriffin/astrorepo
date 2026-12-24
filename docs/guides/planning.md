@@ -13,6 +13,33 @@ checklist all link there until it is.
 Tick **I have a dual-band or narrowband filter** if you do. It is on by default, because the
 Seestar S50's built-in light-pollution filter is dual-band.
 
+## Your horizon
+
+Plans start from what you can see. Until you say otherwise, that is anything over 30° in any
+direction. In **Settings → Your site → Your horizon** you can set:
+
+- **Lowest altitude.** Nothing lower is planned, even over an open skyline. Lower it for targets that
+  never get high: from 51.5°N, M42 peaks at 33°, so at 30° it only counts for under three hours.
+- **Skyline.** How high your roofs, hedges and trees stand at each bearing. Click the chart to add a
+  point and drag to move it, or type points under it. Between two points the skyline is a straight
+  line. Bearings are from true north, so correct a phone's compass if it shows magnetic north.
+
+**Save your horizon** puts both to work in every plan: Home, Shoot tonight, the seasons, the Messier
+mosaic and mosaic nights.
+
+**Import a horizon file** reads the `.hrz` text file N.I.N.A., KStars and Cartes du Ciel use, a
+bearing and a height on each line. Look at the chart, then save. **Export the saved skyline** writes
+the same kind of file. It holds the shape of your skyline and not where you are.
+
+A skyline belongs to one spot. If your scope moves, draw it again.
+
+## Up tonight
+
+The Sky planner's **Up tonight** list has every catalogue target that clears your horizon in the
+dark, Messier objects first and the highest first, whether or not you have started it. **Find a target** looks through all of them:
+type M42 to see when it is up. Pick another date at the top of the page for another night. Click a
+target for its altitude through the night; the dashed line is what it must clear.
+
 ## Which targets are planned
 
 Targets with coordinates (every catalogue target has them) and **work left**:
@@ -29,8 +56,10 @@ Subs rejected by quality checks do not count toward a goal.
   uses nautical darkness (12°) and says so. If the sun does not even get 12° down, the night has no
   dark window. In polar night, when the sun stays below 18° all day, the whole day from noon to noon
   counts as dark.
-- **Usable hours** are the dark hours a target spends above 30°, checked every half hour and cut
-  off exactly at dawn.
+- **Usable hours** are the dark hours a target spends above [your horizon](#your-horizon). The months
+  ahead are checked every half hour, tonight by the minute, and both are cut off exactly at dawn.
+- **Up 21:24 to 03:46, highest 00:35 at 33°** is when a target can be shot tonight, in the time of
+  the screen you are looking at. Two stretches mean something on your skyline hides it part way.
 - **Tonight** is the night in progress until its darkness ends; after dawn, it is the coming
   evening, so a morning look at the card shows the night ahead, not the one just gone.
 - **Dates of new moons** are the evening of the night they fall in at your site, so a new moon at
@@ -101,6 +130,6 @@ earlier in the month too.
 
 ## Limits for now
 
-- One site. Several sites come with the sky geometry slice.
+- One site, with one skyline.
 - Weather is shown beside the plan, not used to rank it: a cloudy tonight does not yet move tonight's captures down Shoot tonight.
-- Positions are J2000 and refraction is ignored; both matter far less than the 30° cut-off.
+- Positions are J2000 and refraction is ignored; both matter far less than where your horizon is drawn.

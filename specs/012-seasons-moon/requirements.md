@@ -37,11 +37,11 @@ finished image yet. Targets need coordinates (catalogue targets have them).
 
 | ID | Pattern | Requirement |
 |----|---------|-------------|
-| FWD-001 | Ubiquitous | The system shall show, for each target with coordinates and work left, the average dark hours per night it spends above 30° from the user's site in each of the next 12 months, marking its best month and the months with a new moon. |
-| FWD-002 | Complex | While a target with work left offers at least an hour above 30° tonight, when a night in the next 30 days offers less, the system shall warn that its season is closing, with that date and the days left. |
-| FWD-004 | Ubiquitous | The system shall list each new moon in the next 90 days with its dark window of three nights either side and the three targets with work left that offer the most hours above 30° on the new-moon night. |
+| FWD-001 | Ubiquitous | The system shall show, for each target with coordinates and work left, the average dark hours per night it spends above the user's horizon (spec 050) from the user's site in each of the next 12 months, marking its best month and the months with a new moon. |
+| FWD-002 | Complex | While a target with work left offers at least an hour above the user's horizon (spec 050) tonight, when a night in the next 30 days offers less, the system shall warn that its season is closing, with that date and the days left. |
+| FWD-004 | Ubiquitous | The system shall list each new moon in the next 90 days with its dark window of three nights either side and the three targets with work left that offer the most hours above the user's horizon (spec 050) on the new-moon night. |
 | FWD-005 | State | While the moon is above the horizon and more than 60% lit during tonight's dark window, the system shall suggest only emission targets, and only when the user has a dual-band or narrowband filter, saying which applies; the moon's phase is shown whether or not it rises. |
-| FWD-006 | Ubiquitous | The system shall list tonight's targets with work left that spend at least an hour above 30° in the dark window, most hours first, with the closest the moon comes to each. |
+| FWD-006 | Ubiquitous | The system shall list tonight's targets with work left that spend at least an hour above the user's horizon (spec 050) in the dark window, most hours first, with the closest the moon comes to each. |
 | FWD-007 | Unwanted | If the observing site is not set or not valid, then the system shall say what to set and link to Settings instead of showing a plan. |
 | FWD-008 | Unwanted | If the sun does not get 18° below the horizon on a night, then the system shall plan that night with nautical darkness and say so, treat a night where it does not get 12° below as having no dark window, and treat a day where it stays below the threshold throughout as dark from noon to noon. |
 

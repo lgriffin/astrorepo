@@ -16,8 +16,8 @@ function setup(site: { latitudeDeg: number; longitudeDeg: number; elevationM: nu
     .add(target('M 42', { subs: subs(36, 300, '2026-02-01T20:00:00Z') }))
     .add(target('M 31', { subs: subs(12, 300, '2026-09-20T21:00:00Z'), goalSec: 36000 }))
   const positions = new InMemoryTargetPositions()
-    .add({ targetId: 'target-m-42', raHours: 5.59, decDeg: -5.39, objectType: 'emission_nebula' })
-    .add({ targetId: 'target-m-31', raHours: 0.71, decDeg: 41.27, objectType: 'galaxy' })
+    .add({ targetId: 'target-m-42', targetName: 'target-m-42', raHours: 5.59, decDeg: -5.39, objectType: 'emission_nebula' })
+    .add({ targetId: 'target-m-31', targetName: 'target-m-31', raHours: 0.71, decDeg: 41.27, objectType: 'galaxy' })
   const planForward = makePlanForward({
     frames,
     positions,

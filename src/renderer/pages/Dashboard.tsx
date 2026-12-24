@@ -13,6 +13,8 @@ import { TonightHero } from '../components/cockpit/TonightHero'
 import { Button, Skeleton } from '../components/ui'
 import { useToast } from '../contexts/ToastContext'
 import type { Recommendation, CockpitOverview, ForwardPlanView, ClearSkiesView, SkyInsightView } from '@shared/types'
+import { localTime } from '../local-time'
+import { upTimesLine } from '@shared/up-times'
 import { splitRecommendations } from '@shared/recommendations'
 import { messierLink } from '@shared/navigation'
 import { splitHomeActions, tonightSummary } from '@shared/tonight'
@@ -140,6 +142,7 @@ export function Dashboard(): React.ReactElement {
           <p className="text-sm text-astro-text font-medium">
             {titleTo ? <Link to={titleTo} className="hover:text-astro-accent hover:underline">{rec.title}</Link> : rec.title}
           </p>
+          {rec.times && <p className="mt-0.5 text-xs text-astro-text tabular-nums">{upTimesLine(rec.times, localTime)}</p>}
           {rec.description && <p className="text-xs text-astro-muted mt-0.5">{rec.description}</p>}
           {rec.queued && <p className="text-xs text-astro-accent mt-0.5">{rec.queued}</p>}
         </div>

@@ -1,5 +1,5 @@
-import type { NightSky, Site, SkySample, Vec3 } from '@astro/domain'
-import type { Ephemeris, PlanningSettings, SiteWriter, SkyQualitySettings, TargetPosition, TargetPositions } from '@astro/application'
+import type { HorizonLimits, NightSky, Site, SkySample, Vec3 } from '@astro/domain'
+import type { Ephemeris, HorizonSettings, PlanningSettings, SiteWriter, SkyQualitySettings, TargetPosition, TargetPositions } from '@astro/application'
 
 export interface FakeMoon {
   altitudeDeg: number
@@ -118,7 +118,9 @@ export function earthLowPrecision(at: Date, site: Site | null): Vec3 {
   }
 }
 
-export class InMemoryPlanningSettings implements PlanningSettings, SiteWriter {
+export class InMemoryPlanningSettings implements PlanningSettings, SiteWriter, HorizonSettings {
+  private limits: HorizonLimits = { lowestAltitudeDeg: null, skyline: [] }
+
   constructor(
     private current: Site | null = null,
     private narrowband = true
@@ -135,7 +137,17 @@ export class InMemoryPlanningSettings implements PlanningSettings, SiteWriter {
   }
 
   async site(): Promise<Site | null> {
-    return this.current ? { ...this.current } : null
+    if (!this.current) return null
+    const saved = this.limits.lowestAltitudeDeg !== null || this.limits.skyline.length > 0
+    return { ...this.current, ...(saved ? { horizon: await this.horizon() } : {}) }
+  }
+
+  async horizon(): Promise<HorizonLimits> {
+    return structuredClone(this.limits)
+  }
+
+  async saveHorizon(limits: HorizonLimits): Promise<void> {
+    this.limits = structuredClone(limits)
   }
 
   async hasNarrowbandFilter(): Promise<boolean> {

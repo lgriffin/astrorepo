@@ -1,5 +1,5 @@
 import type { ProgressState } from './discovery'
-import { DEFAULT_PLANNING_POLICY, type MonthSeason, type PlanningPolicy, type SeasonClosing } from './sky'
+import { DEFAULT_PLANNING_POLICY, type MonthSeason, type PlanningPolicy, type SeasonClosing, type UpTimes } from './sky'
 
 /**
  * The Messier mosaic (specs/032-messier-mosaic): all 110 objects as tiles, each with a picture of
@@ -95,6 +95,8 @@ export type MessierOutlook =
   | {
       kind: 'tonight'
       hours: number
+      /** When it can be shot tonight. */
+      times?: UpTimes
       /** Closest the moon comes while the object is usable, in degrees; null when the moon is down. */
       moonSeparationDeg: number | null
       /** Days until its season closes, when that is within the planning window. */
@@ -112,7 +114,7 @@ export type MessierOutlook =
 
 export interface OutlookInput {
   /** Tonight's usable hours, the moon's closest approach while usable, and whether a bright moon rules the object out; null without a dark window. */
-  tonight: { hours: number; moonSeparationDeg: number | null; moonBlocks: boolean } | null
+  tonight: { hours: number; times?: UpTimes; moonSeparationDeg: number | null; moonBlocks: boolean } | null
   closing: Pick<SeasonClosing, 'daysLeft'> | null
   /** The coming months, in order, starting with this one. */
   months: Pick<MonthSeason, 'month' | 'hoursPerNight'>[]
@@ -123,7 +125,7 @@ export function messierOutlook(input: OutlookInput, policy: PlanningPolicy = DEF
   const t = input.tonight
   if (t && t.hours >= policy.minUsableHours) {
     if (t.moonBlocks) return { kind: 'moon', hours: t.hours }
-    return { kind: 'tonight', hours: t.hours, moonSeparationDeg: t.moonSeparationDeg, closesInDays: input.closing?.daysLeft ?? null }
+    return { kind: 'tonight', hours: t.hours, ...(t.times ? { times: t.times } : {}), moonSeparationDeg: t.moonSeparationDeg, closesInDays: input.closing?.daysLeft ?? null }
   }
   const from = input.months.find(m => m.hoursPerNight >= policy.minUsableHours)
   if (!from) return { kind: 'never' }
@@ -208,6 +210,8 @@ export interface MessierGap {
   targetId: string
   targetName: string
   usableHours: number
+  /** When it can be shot tonight. */
+  times?: UpTimes
   moonSeparationDeg: number | null
   closesInDays: number | null
 }
@@ -235,6 +239,7 @@ export function messierGapsTonight(
         targetId: t.targetId,
         targetName: t.targetName,
         usableHours: o.hours,
+        ...(o.times ? { times: o.times } : {}),
         moonSeparationDeg: o.moonSeparationDeg,
         closesInDays: o.closesInDays
       }

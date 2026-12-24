@@ -9,6 +9,7 @@ import { GradingSettings } from '../components/target/GradingSettings'
 import { WeatherSettings } from '../components/weather/WeatherSettings'
 import { CompanionSettings } from '../components/companion/CompanionSettings'
 import { AppearanceSettings } from '../components/settings/AppearanceSettings'
+import { SkylineSettings } from '../components/settings/SkylineSettings'
 import { LearningSettings } from '../components/settings/LearningSettings'
 import { EquipmentSettings } from '../components/settings/EquipmentSettings'
 import { LibraryLayoutCard } from '../components/library/LibraryLayoutCard'
@@ -60,7 +61,7 @@ const OBSERVER_SETTINGS = [
 
 /** Each section drawn on its own (LF-024); the page shows one at a time. */
 const SECTION_VIEWS: Record<SettingsSection, () => React.ReactElement> = {
-  location: () => <LocationSection />,
+  location: () => <><LocationSection /><SkylineSettings /></>,
   equipment: () => <EquipmentSettings />,
   weather: () => <WeatherSettings />,
   folders: () => <FoldersSection />,
