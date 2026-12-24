@@ -1,4 +1,4 @@
-import { parentDir, postProcessCommand, sirilStackCommand, SYQON_STEP_INFO, toolSpec, type Job, type JobTiming, type SirilScriptId, type StackRefusal } from '@astro/domain'
+import { batchSpace, parentDir, postProcessCommand, sirilStackCommand, SYQON_STEP_INFO, toolSpec, type Job, type JobTiming, type SirilScriptId, type StackRefusal } from '@astro/domain'
 import type { Clock } from '../ports/clock'
 import type { JobStore } from '../ports/jobs'
 import type { StackCatalogue } from '../ports/stack-catalogue'
@@ -31,6 +31,8 @@ export interface QueueStackRequest {
   timing: JobTiming
   /** Stacks one filter of a mono target in its own work folder (RIG-009). */
   filter?: string
+  /** Queued with others as an overnight batch: its id, and the disk the stacks ahead of it will take. */
+  batch?: { id: string; reservedBytes: number }
 }
 
 export type QueueStack = (request: QueueStackRequest) => Promise<Job>
@@ -41,7 +43,7 @@ export type QueueStack = (request: QueueStackRequest) => Promise<Job>
  * the target's own frames, with its calibration present and room on the disk.
  */
 /** Why a stack was refused, in the words the page shows. */
-function stackRefusalText(refusal: StackRefusal, script: string, missing: string[], filters: number): string {
+export function stackRefusalText(refusal: StackRefusal, script: string, missing: string[], filters: number): string {
   switch (refusal) {
     case 'mixes-filters':
       return `These mono lights carry ${filters} filters, and one stack would mix them. Queue each filter's stack on its own.`
@@ -72,6 +74,10 @@ export function makeQueueStack(deps: QueueStackDeps): QueueStack {
     if (!script) throw new JobRefusedError(`${request.script} is not a stock Siril script for these frames' sensor.`)
     // The plan was worked out again above, so its refusal is the one the page offered the script by.
     if (script.refusal) throw new JobRefusedError(stackRefusalText(script.refusal, request.script, script.missing, 0))
+    const { batch } = request
+    if (batch && !batchSpace([script], batch.reservedBytes, estimate.freeBytes).fits) {
+      throw new JobRefusedError("The work area's disk has room for this stack alone, but not after the stacks queued before it.")
+    }
     const siril = (await deps.tools.locate()).find(t => t.id === 'siril')?.path ?? null
     if (!siril) throw new JobRefusedError('Siril was not found. Set where siril-cli is in Settings → Tools.')
     const scriptPath = await deps.tools.stockScript(`${request.script}.ssf`)
@@ -86,7 +92,8 @@ export function makeQueueStack(deps: QueueStackDeps): QueueStack {
         command: sirilStackCommand(siril, scriptPath, workDir),
         prepare: { sourceDir: request.sourceDir, workDir, ...(filter ? { filter } : {}) },
         spaceDir: workDir,
-        neededBytes: script.neededBytes
+        neededBytes: script.neededBytes,
+        ...(batch ? { batch: batch.id } : {})
       },
       deps.clock.now()
     )

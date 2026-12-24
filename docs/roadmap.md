@@ -77,6 +77,7 @@ when the code says otherwise, and the reasons are recorded here.
 | D6 · Developer experience: code health | Pages other than Home load the first time they are opened (the script read at start fell from 1.16 MB to 491 kB); the IPC channels and shared types split into one module per area; Vitest 3; weekly grouped Dependabot updates. The Electron upgrade waits for Leigh's choice of version | [045](../specs/045-developer-experience/requirements.md) | Done |
 | U6 · Everyday UX: quicker pages | A place's page starts loading when it is pointed at or reached with Tab in the sidebar, or highlighted in Go to, and the sidebar places load in the background once Home has settled (never on a companion screen), so a first visit opens at once | [046](../specs/046-everyday-ux/requirements.md) | Done |
 | U7 · Everyday UX: fold what you rarely use | Coming nights, Plan ahead, Where your targets are and Other checks fold behind one More line at the foot of Home that names them, remembered on each screen; a card with a high-priority item is never folded ([guide](guides/cockpit.md)) | [046](../specs/046-everyday-ux/requirements.md) | Done |
+| OB · Overnight batch | Plan tonight's run on Jobs: every target ready to stack, ticked while the disk has room for all of them, with when each would start by the job runner's own rules, queued together; the last run's successes, failures and logs on Jobs and Home; the PC kept awake while a batch waits. Next: post-processing after each stack, starting the app for the window ([#25](https://github.com/lgriffin/astrorepo/issues/25)), standing rules ([guide](guides/cockpit.md#jobs)) | [048](../specs/048-overnight-batch/requirements.md) | Done |
 | E, F, I, K, M | Seestar and Vespera adapters, store parity, NAS deploy, describe-a-capture. Order after the slices above: I, then E, F, K and M as their blockers clear ([#33](https://github.com/lgriffin/astrorepo/issues/33)) | later | Backlog |
 
 ## Releases
@@ -215,6 +216,10 @@ app has run on real data on the Windows PC and the licence is settled.
   no cloud cover yet, so the public forecast judges the sky and Leigh's station adds what it knows
   about tonight (and holds back a clear night it expects rain on). The verdict is shown above Next
   actions rather than used to rank them until it has been checked against real nights.
+- **An overnight batch, not a cron** (spec 048). Leigh asked (24 December 2026) for "a cron like
+  scheduler to control siril and setup overnight runs". The job runner already had the window, so
+  what was missing was choosing the work: a batch picked from the stacking suggestions, by data
+  rather than by the clock. Standing rules come last, once batches have run on the real PC (#31).
 - **C4 diagrams** live in [architecture/c4.md](architecture/c4.md) and are updated by every slice
   that adds a port, an adapter or an external tool.
 - **Postgres, GraphQL and pnpm workspaces wait** until a second app (the NAS core-api) needs the

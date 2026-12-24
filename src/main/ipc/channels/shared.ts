@@ -73,6 +73,13 @@ export const refusable = async (work: () => Promise<{ title: string }>) => {
 // that target's frames and stacks (JOB-001).
 export const targetRawPath = (targetId: string) => getTargetHomeData(targetId)?.rawPath ?? null
 
+// The overnight batch (specs/048-overnight-batch), over each target's own folders as above.
+export const overnight = () =>
+  core().overnight(targetId => {
+    const rawPath = targetRawPath(targetId)
+    return rawPath ? { sourceDir: rawPath, workDir: sirilWorkDir(rawPath) } : null
+  })
+
 // A comet's positions in each light (RIG-013) and the file for Siril's comet registration (RIG-014).
 export const cometPlan = async (targetId: string, write: boolean) => {
   const rawPath = targetRawPath(targetId)

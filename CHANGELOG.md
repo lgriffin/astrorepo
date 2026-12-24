@@ -12,6 +12,11 @@ Each entry links its spec, where the EARS requirements live, and its pull reques
 ## [Unreleased]
 
 ### Added
+- **Overnight batch** (spec 048): **Plan tonight's run** on Jobs lists every target ready to
+  stack with its script, space and predicted start, ticks what the disk has room for together, and
+  queues the ticked stacks in one go. **Last overnight run**, on Jobs and on Home, says which
+  stacks succeeded, which failed and why, with each one's log and a Copy log button. The PC is kept
+  from going to sleep by itself while a batch waits for the coming run window.
 - **Faster library scans** (spec 018, NFR-023, NFR-024, ING-016): headers are read on eight
   background threads with no batches of 20 waiting for their slowest file, and each list of files
   is written as it arrives; the Library page shows files checked for changes and about how long

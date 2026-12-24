@@ -317,8 +317,24 @@ small CI runner rather than straight away.
   and arguments it ran, and its exit code. **Cancel** stops a running job and everything it
   started (Siril, RC Astro), or takes a queued one off the queue; **Run now** moves a queued job
   ahead of the window.
+- **Plan tonight's run.** Rather than queue one target at a time, press **Plan tonight's run** on
+  Jobs, or on Home's Ready to process card. It lists every target with two hours of light never
+  stacked, or an hour more since its last stack, with its script, the space it needs and when it
+  should start. Stacks that can run are ticked while the disk has room for all of them together;
+  one that cannot says why, and one astrorepo already stacked with no newer light is left
+  unticked. If the run window closes before they have all started, it says how many wait for later
+  nights and links to the setting: for a night of several stacks, a window such as 23:00 to 07:00
+  suits better than the one-hour default. Then queue them for the run window or to run as soon as
+  possible. Each is worked out again as it is queued, and one that is refused does not stop the
+  others.
+- **Last overnight run.** Jobs shows how the last batch went, and so does Home until three days
+  after it ended: how many stacks succeeded, and for each one whether it succeeded, failed (and
+  why) or left no stack, when it ran, where its stack is and its log. **Copy log** copies the last
+  64 KB of it, ready to paste. A finished stack stays in its work folder, which the library scan
+  does not read, so Home can still list its target as never stacked.
 - **Keep the app open.** Jobs start from the app's own timer, so it must be running at the
-  window's time; it keeps the PC awake while a job runs. If the app closes mid-job, the job is
+  window's time; it keeps the PC from going to sleep by itself while a job runs, and for the 12 hours before the window when an
+  overnight run is waiting. Putting the PC to sleep yourself still stops the queue. If the app closes mid-job, the job is
   stopped and queued again at the next start, and marked failed after the second time.
 
 The runner starts programs directly (Siril's `siril-cli -d <work folder> -s <script>`, Git Bash

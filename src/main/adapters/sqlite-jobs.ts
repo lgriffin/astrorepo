@@ -23,6 +23,7 @@ interface JobRow {
   attempts: number
   progress: string | null
   solve: string | null
+  batch: string | null
 }
 
 const date = (s: string | null) => (s ? new Date(s) : null)
@@ -46,7 +47,8 @@ function toJob(r: JobRow): Job {
     note: r.note,
     attempts: r.attempts,
     progress: r.progress ? JSON.parse(r.progress) : null,
-    solve: r.solve ? JSON.parse(r.solve) : null
+    solve: r.solve ? JSON.parse(r.solve) : null,
+    batch: r.batch
   }
 }
 
@@ -69,8 +71,8 @@ export class SqliteJobStore implements JobStore {
     const id = ulid()
     this.db
       .prepare(
-        `INSERT INTO jobs (id, kind, target_id, title, timing, state, command, prepare, space_dir, needed_bytes, queued_at, attempts, solve)
-         VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, ?)`
+        `INSERT INTO jobs (id, kind, target_id, title, timing, state, command, prepare, space_dir, needed_bytes, queued_at, attempts, solve, batch)
+         VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 0, ?, ?)`
       )
       .run(
         id,
@@ -83,7 +85,8 @@ export class SqliteJobStore implements JobStore {
         job.spaceDir,
         job.neededBytes,
         queuedAt.toISOString(),
-        job.solve ? JSON.stringify(job.solve) : null
+        job.solve ? JSON.stringify(job.solve) : null,
+        job.batch ?? null
       )
     return (await this.get(id)) as Job
   }

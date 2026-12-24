@@ -76,6 +76,14 @@ export function jobStoreContract(adapterName: string, make: () => JobStore): voi
       expect((await store.update(job.id, { progress: null })).progress).toBeNull()
     })
 
+    it('[OVN-005] Given jobs queued as one overnight batch, When added, Then each comes back with its batch and a job queued alone has none', async () => {
+      const store = make()
+      const job = await store.add(newJob({ batch: '2026-09-30T20:00:00.000Z' }), new Date('2026-09-30T20:00:00Z'))
+      expect((await store.get(job.id))?.batch).toBe('2026-09-30T20:00:00.000Z')
+      expect((await store.update(job.id, { state: 'running' })).batch).toBe('2026-09-30T20:00:00.000Z')
+      expect((await store.add(newJob(), new Date('2026-09-30T20:00:00Z'))).batch ?? null).toBeNull()
+    })
+
     it('[SKY-003] Given a plate solve job, When added, Then its solver and files come back with it', async () => {
       const store = make()
       const solve = {

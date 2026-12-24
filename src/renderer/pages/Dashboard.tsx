@@ -13,6 +13,8 @@ import { Button, Skeleton } from '../components/ui'
 import { useToast } from '../contexts/ToastContext'
 import type { Recommendation, CockpitOverview, ForwardPlanView, ClearSkiesView, SkyInsightView } from '@shared/types'
 import { splitRecommendations } from '@shared/recommendations'
+import { OVERNIGHT_PLAN_LINK } from '@shared/overnight'
+import { OvernightReport } from '../components/jobs/OvernightReport'
 import { messierLink } from '@shared/navigation'
 import { splitHomeActions, tonightSummary } from '@shared/tonight'
 import { HOME_MORE_KEY, foldedCards, homeCards, moreLine, moreOpen, siteMissing, type FoldableCard } from '@shared/home'
@@ -158,8 +160,8 @@ export function Dashboard(): React.ReactElement {
     )
   }
 
-  const actionsCard = (title: string, items: Recommendation[], empty: React.ReactNode) => (
-    <Card title={title}>
+  const actionsCard = (title: string, items: Recommendation[], empty: React.ReactNode, action?: React.ReactNode) => (
+    <Card title={title} action={action}>
       {recommendations === null ? (
         <div className="space-y-3"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-2/3" /></div>
       ) : recommendations === FAILED ? (
@@ -243,6 +245,8 @@ export function Dashboard(): React.ReactElement {
           />
         )}
 
+        <OvernightReport home />
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           {show('shoot') && actionsCard(
             'Shoot tonight',
@@ -254,7 +258,8 @@ export function Dashboard(): React.ReactElement {
             process,
             <EmptyState action={<LinkButton onClick={() => navigate('/library')}>Scan your library</LinkButton>}>
               Nothing to stack right now. Data ready to stack appears here as you capture.
-            </EmptyState>
+            </EmptyState>,
+            process.some(r => r.category === 'stacking' && !r.queued) && <LinkButton onClick={() => navigate(OVERNIGHT_PLAN_LINK)}>Plan tonight's run</LinkButton>
           )}
         </div>
 
