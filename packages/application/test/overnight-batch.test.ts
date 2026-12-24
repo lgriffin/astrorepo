@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { makeEstimateSirilRun, makeOvernightBatch, makeQueueStack, type StackPlaces } from '@astro/application'
+import { makeEstimateSirilRun, makeOneAtATime, makeOvernightBatch, makeQueueStack, type StackPlaces } from '@astro/application'
 import type { StackingSuggestion, TargetFrames } from '@astro/domain'
 import { FakeToolHub, FixedClock, FixedJobSettings, InMemoryJobStore, InMemorySirilWorkspace, InMemoryStackCatalogue } from '@astro/testkit'
 
@@ -43,9 +43,10 @@ function setup(freeBytes: number | null = 1e12) {
     workArea: () => '/work',
     store,
     settings: new FixedJobSettings(),
-    clock
+    clock,
+    oneAtATime: makeOneAtATime()
   })
-  return { batch, store, workspace }
+  return { batch, store, workspace, targets }
 }
 
 const SCRIPT = 'OSC_Preprocessing_WithoutDBF' as const
@@ -124,6 +125,39 @@ describe('overnight batch', () => {
     expect(plan.ticked).toEqual(['m31'])
     await store.update(queued[0].id, { startedAt: new Date(2026, 11, 19, 2) })
     expect((await batch.plan()).ticked).toEqual(['m42', 'm31'])
+  })
+
+  it('[OVN-010] Given Ha was stacked and only OIII has newer lights, When planned, Then Ha still counts as stacked', async () => {
+    const { batch, store, workspace, targets } = setup()
+    workspace.source.set('/raw/m42', [])
+    for (const filter of ['Ha', 'OIII']) {
+      workspace.addSource('/raw/m42', { name: `${filter}.fit`, imageType: 'Light' })
+      workspace.describe(`/raw/m42/${filter}.fit`, { width: 1000, height: 1000, colour: false, settings: { filter } as never })
+    }
+    const light = (filter: string, day: number) => ({ exposureSec: 60, capturedAt: new Date(2026, 11, day, 22), filter, scope: null, rejected: false })
+    targets[0].subs = [light('Ha', 20), light('OIII', 23)]
+    const job = await store.add({ kind: 'stack', targetId: 'm42', title: 'Ha', timing: 'window', command: { program: '', args: [], cwd: '' }, prepare: { sourceDir: '', workDir: '', filter: 'Ha' }, spaceDir: '', neededBytes: 1 }, NOW)
+    const finishedAt = new Date(2026, 11, 22, 3)
+    await store.update(job.id, { state: 'succeeded', startedAt: new Date(2026, 11, 22, 2), finishedAt })
+    const stacked = async () => (await batch.plan()).candidates.find(c => c.key === 'm42|ha')?.stackedAt
+    expect(await stacked()).toEqual(finishedAt)
+    targets[0].subs.push(light('ha', 23))
+    expect(await stacked()).toBeNull()
+  })
+
+  it('[OVN-002] Given the same stack queued twice at once, When both are worked out, Then one is refused as already in Jobs', async () => {
+    const { batch, store } = setup()
+    const results = await Promise.all([batch.queue([both[0]], 'window'), batch.queue([both[0]], 'window')])
+    expect(results.map(r => r.queued.length)).toEqual([1, 0])
+    expect(await store.list()).toHaveLength(1)
+  })
+
+  it('[OVN-006] Given work that fails, When more is waiting, Then the next still runs', async () => {
+    const run = makeOneAtATime()
+    const failed = run(async () => { throw new Error('no') })
+    const next = run(async () => 'ran')
+    await expect(failed).rejects.toThrow('no')
+    expect(await next).toBe('ran')
   })
 
   it('[OVN-005] Given two ticked stacks, When queued, Then both are window jobs of one batch', async () => {

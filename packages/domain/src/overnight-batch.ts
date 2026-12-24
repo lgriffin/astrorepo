@@ -190,7 +190,7 @@ export type RunOutcome = 'waiting' | 'running' | 'succeeded' | 'no-result' | 'fa
 export function runOutcome(job: Pick<Job, 'state' | 'kind' | 'progress'>): RunOutcome {
   if (job.state === 'queued') return 'waiting'
   if (job.state !== 'succeeded') return job.state
-  // Only a stack run step by step knows what it published; one run whole is taken at its word.
+  // The runner records an empty list when Siril left no stack, whether it ran step by step or whole.
   return job.kind === 'stack' && job.progress?.published?.length === 0 ? 'no-result' : 'succeeded'
 }
 
@@ -235,9 +235,9 @@ const firstQueued = (jobs: Job[]) => Math.min(...jobs.map(j => j.queuedAt.getTim
 /** How long Home shows a finished batch; Jobs keeps showing it. */
 export const HOME_REPORT_DAYS = 3
 
-/** Home shows a batch once a run has started, until three days after its last run ended. */
+/** Home shows a batch once a run has started, until three days after the whole batch is done. */
 export function reportOnHome(report: BatchReport, now: Date): boolean {
   if (!report.runs.some(r => r.job.startedAt)) return false
-  if (report.counts.running > 0 || report.lastFinishedAt === null) return true
+  if (!report.done || report.lastFinishedAt === null) return true
   return now.getTime() - report.lastFinishedAt.getTime() <= HOME_REPORT_DAYS * 86_400_000
 }

@@ -132,7 +132,7 @@ export function OvernightPlanner({ startOpen, onQueued }: { startOpen: boolean; 
       ) : (
         <div role="status" className="mt-2 text-xs">
           <p className={result.queued > 0 ? 'text-astro-success' : 'text-astro-danger'}>{result.queued === 0 ? 'Nothing was queued.' : `Queued ${result.queued} ${result.queued === 1 ? 'stack' : 'stacks'}.`}</p>
-          {result.refused.map(r => <p key={r.title} className="text-astro-danger">{r.title} was not queued: {r.reason}</p>)}
+          {result.refused.map((r, i) => <p key={i} className="text-astro-danger">{r.title} was not queued: {r.reason}</p>)}
         </div>
       ))}
     </Card>

@@ -141,5 +141,7 @@ describe('what a batch did', () => {
     expect(reportOnHome(report({ state: 'running', startedAt: at(1, 2) }), at(9, 2))).toBe(true)
     expect(reportOnHome(report(done), at(4, 3))).toBe(true)
     expect(reportOnHome(report(done), at(4, 3, 1))).toBe(false)
+    const partly = latestBatch([job({ batch: 'b', ...done }), job({ batch: 'b' })])!
+    expect(reportOnHome(partly, at(9, 3))).toBe(true)
   })
 })

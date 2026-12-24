@@ -42,7 +42,12 @@ export function kickJobs(): void {
   scheduler
     .tick()
     .then(noteBatch)
-    .catch(error => console.error('Job runner check failed', error))
+    .catch(error => {
+      console.error('Job runner check failed', error)
+      // Whether a batch still waits is unknown, so the PC is not held awake on an old answer.
+      batchWaits = false
+      holdAwake()
+    })
     .finally(() => {
       ticking = false
       if (again) {

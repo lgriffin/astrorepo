@@ -41,6 +41,7 @@ import {
   makeQueuePostProcess,
   makeQueueStack,
   makeOvernightBatch,
+  makeOneAtATime,
   type StackPlaces,
   makeQueueSyqon,
   makeReportHiddenData,
@@ -208,6 +209,9 @@ export function composeFolders(db: Database.Database): AppFolders {
 
 /** One measurer for the app, so every request shares its worker thread. */
 let frameMeasurer = new NodeFrameMeasurer()
+
+/** One per app: the core is composed afresh for each request, and batches queue one after another. */
+const batchQueueing = makeOneAtATime()
 
 /** Targets an archive is working on, shared by every composition so the job runner waits for it (ARC-008). */
 export const targetHolds = makeTargetHolds()
@@ -440,7 +444,8 @@ export function composeCore(db: Database.Database) {
         workArea: () => folders.workArea(),
         store: jobStore,
         settings: new SqliteJobSettings(db),
-        clock: systemClock
+        clock: systemClock,
+        oneAtATime: batchQueueing
       }),
     queuePostProcess: makeQueuePostProcess({ plan: planPostProcessing, tools, store: jobStore, clock: systemClock }),
     /**

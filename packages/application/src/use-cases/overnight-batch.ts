@@ -37,6 +37,23 @@ export interface OvernightBatchDeps {
   store: JobStore
   settings: JobSettingsSource
   clock: Clock
+  /**
+   * Runs one piece of work after another across the app, so two requests at once never both pass the
+   * same check for a stack already queued or for disk space.
+   */
+  oneAtATime: OneAtATime
+}
+
+export type OneAtATime = <T>(work: () => Promise<T>) => Promise<T>
+
+/** Queues work in the order it is asked for; one that fails does not hold up the next. */
+export function makeOneAtATime(): OneAtATime {
+  let last: Promise<unknown> = Promise.resolve()
+  return work => {
+    const mine = last.then(work, work)
+    last = mine.catch(() => undefined)
+    return mine
+  }
 }
 
 /** One stack the batch could run. */
@@ -103,7 +120,12 @@ export function makeOvernightBatch(deps: OvernightBatchDeps): OvernightBatch {
 
     async plan() {
       const [suggestions, targets, jobs] = await Promise.all([deps.suggestions(), deps.frames.listTargetFrames(), deps.store.list()])
-      const newestLight = new Map(targets.map(t => [t.targetId, Math.max(0, ...t.subs.map(s => s.capturedAt?.getTime() ?? 0))]))
+      // For one filter's stack only that filter's lights count, so new OIII never reopens a stacked Ha.
+      const lightsOf = new Map(targets.map(t => [t.targetId, t.subs]))
+      const newestLight = (targetId: string, filter: string | null) =>
+        (lightsOf.get(targetId) ?? [])
+          .filter(l => filter === null || batchRunKey(targetId, l.filter) === batchRunKey(targetId, filter))
+          .reduce((newest, l) => Math.max(newest, l.capturedAt?.getTime() ?? 0), 0)
       const active = new Set(jobs.filter(j => activeStackJobs([j]).size > 0).map(j => batchRunKey(j.targetId, j.prepare?.filter)))
       const candidates: BatchCandidate[] = []
       // One target at a time: each reads its folder's files, which may be on a NAS.
@@ -121,7 +143,7 @@ export function makeOvernightBatch(deps: OvernightBatchDeps): OvernightBatch {
             script: script?.script ?? null,
             neededBytes: script?.neededBytes ?? 0,
             blocked: active.has(key) || active.has(s.targetId) ? 'Already queued or running in Jobs.' : reason ?? refusal,
-            stackedAt: last?.startedAt && last.finishedAt && (newestLight.get(s.targetId) ?? 0) <= last.startedAt.getTime() ? last.finishedAt : null
+            stackedAt: last?.startedAt && last.finishedAt && newestLight(s.targetId, filter) <= last.startedAt.getTime() ? last.finishedAt : null
           }
         }
         const places = deps.places(s.targetId)
@@ -150,7 +172,7 @@ export function makeOvernightBatch(deps: OvernightBatchDeps): OvernightBatch {
       return { candidates, ticked, forecast: await forecast(candidates.filter(c => ticked.includes(c.key))) }
     },
 
-    async queue(requests, timing) {
+    queue: (requests, timing) => deps.oneAtATime(async () => {
       const batch = deps.clock.now().toISOString()
       const queued: Job[] = []
       const refused: BatchResult['refused'] = []
@@ -169,6 +191,6 @@ export function makeOvernightBatch(deps: OvernightBatchDeps): OvernightBatch {
         }
       }
       return { queued, refused }
-    }
+    })
   }
 }

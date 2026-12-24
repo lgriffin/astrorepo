@@ -21,9 +21,10 @@ const relationshipTypes = [
 ] as const
 
 const id = z.string().min(1)
-/** A SyQon model id as `--list-models` prints it; never a flag or a path. */
 /** The stock Siril scripts a stack can be queued with. */
 const stockScript = z.enum(['OSC_Preprocessing', 'OSC_Preprocessing_WithoutFlat', 'OSC_Preprocessing_WithoutDBF', 'OSC_Preprocessing_BayerDrizzle', 'OSC_Extract_Ha', 'OSC_Extract_HaOIII', 'Mono_Preprocessing'])
+
+/** A SyQon model id as `--list-models` prints it; never a flag or a path. */
 const syqonModel = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
 
 /** An astronomy project's kind, completion rule and window (specs/038-astronomy-projects); goals in hours. */

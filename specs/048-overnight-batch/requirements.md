@@ -48,4 +48,4 @@ Leigh: "Yes build it and include success and logs I'll try it then".
 |----|---------|-------------|
 | OVN-007 | Ubiquitous | The system shall show the latest batch that has started, else the latest queued, with how many stacks succeeded and, for each, its outcome, when it ran, a failure's reason, the stacks it published and its log. |
 | OVN-008 | Unwanted | If Siril ends without an error but no stack appears, then the system shall not count the run as succeeded. |
-| OVN-011 | State | While a batch has started and its last run ended no more than three days ago, Home shall show its report. |
+| OVN-011 | State | While a batch has started and is not done, or was done no more than three days ago, Home shall show its report. |
